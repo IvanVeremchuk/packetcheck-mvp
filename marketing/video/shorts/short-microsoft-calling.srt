@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:04,426
+Hello, this is Microsoft. Your computer is sending us errors.
+
+2
+00:00:04,926 --> 00:00:10,312
+Microsoft does not make these calls. Nobody can see your computer from a phone line.
+
+3
+00:00:10,812 --> 00:00:17,310
+What they want next: for you to install a remote control app, log into your bank, and pay in gift cards.
+
+4
+00:00:17,810 --> 00:00:22,140
+Hang up. If you already let them in, there's a free first hour checklist.
+
+5
+00:00:22,640 --> 00:00:26,528
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

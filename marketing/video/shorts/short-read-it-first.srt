@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:03,344
+After a scam call, would you download a stranger's program?
+
+2
+00:00:03,844 --> 00:00:07,662
+Neither would we. So the PacketCheck scanner is a plain text file.
+
+3
+00:00:08,162 --> 00:00:14,524
+Open it in Notepad and read it first. It looks, it changes nothing, and it sends nothing anywhere.
+
+4
+00:00:15,024 --> 00:00:19,121
+Every line is public on GitHub. It's free, and nothing is uploaded.
+
+5
+00:00:19,621 --> 00:00:23,440
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

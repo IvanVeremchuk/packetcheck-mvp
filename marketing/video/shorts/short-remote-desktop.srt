@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:02,670
+Is Remote Desktop switched on, on your computer?
+
+2
+00:00:03,170 --> 00:00:09,000
+Remote Desktop lets another computer sign in to yours. Useful at work. Rarely needed at home.
+
+3
+00:00:09,500 --> 00:00:14,123
+Open settings. Then system, then remote desktop. If you don't use it, turn it off.
+
+4
+00:00:14,623 --> 00:00:20,914
+Or check everything in thirty seconds with PacketCheck. It's free, read only, and nothing is uploaded.
+
+5
+00:00:21,414 --> 00:00:25,268
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

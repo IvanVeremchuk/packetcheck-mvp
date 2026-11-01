@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:02,218
+A caller asked you to open Quick Assist?
+
+2
+00:00:02,718 --> 00:00:12,631
+Quick Assist is Microsoft's own app. In 2024, Microsoft warned that criminals were calling people, posing as IT support, and asking them to open it.
+
+3
+00:00:13,131 --> 00:00:18,309
+Quick Assist can't reconnect without a new code from you. The risk is what they installed while it was open.
+
+4
+00:00:18,809 --> 00:00:25,019
+Or check everything in thirty seconds with PacketCheck. It's free, read only, and nothing is uploaded.
+
+5
+00:00:25,519 --> 00:00:29,396
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

@@ -7,6 +7,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CARDS, HANDOUT } from "./cards.mjs";
 import { MORE } from "./cards2.mjs";
+import { THIRD } from "./cards3.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = join(here, "..", "images");
@@ -108,7 +109,7 @@ export async function open(b, card, scale = 1) {
 
 async function main() {
   const only = process.argv.slice(2);
-  const jobs = [...CARDS, HANDOUT, ...MORE].filter((c) => !only.length || only.includes(c.name) || only.includes(c.dir));
+  const jobs = [...CARDS, HANDOUT, ...MORE, ...THIRD].filter((c) => !only.length || only.includes(c.name) || only.includes(c.dir));
   const b = await launch();
   try {
     for (const card of jobs) {

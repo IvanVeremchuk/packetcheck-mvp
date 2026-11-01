@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:03,541
+A pop up says your computer is blocked, and to call a number?
+
+2
+00:00:04,041 --> 00:00:08,533
+It's just a web page. Microsoft's error messages never include a phone number.
+
+3
+00:00:09,033 --> 00:00:13,505
+Press control, shift, escape. Select your browser. Click end task.
+
+4
+00:00:14,005 --> 00:00:21,179
+When you reopen the browser, don't restore the old tabs. If you didn't call the number, that's usually all you need to do.
+
+5
+00:00:21,679 --> 00:00:25,532
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

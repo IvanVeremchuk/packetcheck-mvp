@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:02,159
+Deleted AnyDesk after a scam call?
+
+2
+00:00:02,659 --> 00:00:09,683
+The icon might be gone. But AnyDesk installs a service that starts with Windows, and that's the part a scammer needs.
+
+3
+00:00:10,183 --> 00:00:17,524
+Check three places. Installed apps. The AnyDesk service, in services.msc. And the leftover settings folder.
+
+4
+00:00:18,024 --> 00:00:24,270
+Or check everything in thirty seconds with PacketCheck. It's free, read only, and nothing is uploaded.
+
+5
+00:00:24,770 --> 00:00:28,519
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

@@ -80,7 +80,7 @@ Files: `images/infographic/six-places-1600x900.png` (X, LinkedIn, blog posts) an
 
 > A remote connection has to show up somewhere. These are the six places to look: network
 > connections, Remote Desktop, remote-control apps, startup items, admin accounts and antivirus
-> settings.
+> status.
 >
 > You can check each by hand (guide: packetcheck.net/guides/check-remote-access) or run the free
 > scan, which reads all six in about 30 seconds.

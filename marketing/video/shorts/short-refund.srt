@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:03,544
+We refunded too much. Please send back the difference.
+
+2
+00:00:04,044 --> 00:00:09,836
+No money was sent to you. They moved your own money between your accounts, or edited the page on your screen.
+
+3
+00:00:10,336 --> 00:00:16,129
+Then they ask for gift cards, crypto, or a wire transfer. No real company works this way.
+
+4
+00:00:16,629 --> 00:00:23,619
+If you sent money, call your bank on the number on your card. For gift cards, call the card company right away. Then report it.
+
+5
+00:00:24,119 --> 00:00:27,903
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

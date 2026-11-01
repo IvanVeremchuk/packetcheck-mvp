@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:02,786
+Did a support caller ask you to use TeamViewer?
+
+2
+00:00:03,286 --> 00:00:10,033
+Scammers use two versions. Quick Support runs without installing. The full app can link your computer to their account.
+
+3
+00:00:10,533 --> 00:00:17,858
+First, the file called connections incoming, in the TeamViewer folder, lists when they connected. Take a photo of it for your bank.
+
+4
+00:00:18,358 --> 00:00:25,152
+Then uninstall it, and tick remove settings. Delete Quick Support from your downloads folder. And check services.
+
+5
+00:00:25,652 --> 00:00:29,552
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

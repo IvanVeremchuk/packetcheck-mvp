@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:03,564
+Your mom just told you she let a scammer into her computer.
+
+2
+00:00:04,064 --> 00:00:08,092
+Start with: it's not your fault. Shame stops people from reporting it.
+
+3
+00:00:08,592 --> 00:00:15,098
+Then, in order. Turn off the wifi. Call the bank together. And change her email password, from a phone.
+
+4
+00:00:15,598 --> 00:00:21,367
+Then check her computer from your phone. She runs the free thirty second scan, and sends you the report.
+
+5
+00:00:21,867 --> 00:00:25,698
+packetcheck.net. And nobody from PacketCheck will ever call you.
+

@@ -406,3 +406,6 @@
   .pc-bar .pc-mark { font-size: 1rem; gap: 8px; }
   .pc-bar .pc-mark svg { width: 24px; height: 24px; }
 }
+.pc-legal ol { padding-left: 22px; margin: 0; list-style: decimal; }
+.pc-guide div.pc-guide__lead p { font-size: inherit; line-height: 1.4; }
+.pc-guide div.pc-guide__lead > p:first-child { margin-top: 0; }

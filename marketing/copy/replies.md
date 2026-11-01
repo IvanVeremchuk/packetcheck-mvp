@@ -74,3 +74,73 @@ Add after step 5:
 > [Where allowed:] Disclosure, I built PacketCheck for this situation. They run one read-only
 > script and it copies a plain-text report they can paste into a text to you; you can read it on
 > packetcheck.net from your phone.
+
+---
+
+## E. "I deleted AnyDesk. Am I safe now?" (no link, or link the guide where allowed)
+
+> Deleting the desktop icon doesn't remove AnyDesk. A few checks on Windows:
+>
+> 1. Settings → Apps → Installed apps: if AnyDesk is listed, uninstall it.
+> 2. Windows + R → `services.msc`: "AnyDesk Service" should be gone. Restart and check again if not.
+> 3. Paste `%ProgramData%\AnyDesk` and then `%AppData%\AnyDesk` into File Explorer's address bar.
+>    Before deleting them, open `connection_trace.txt` if it's there: lines marked "Incoming"
+>    show when someone connected, which is useful for your bank or a police report.
+> 4. If AnyDesk was never installed (you only ran it), delete `AnyDesk.exe` from Downloads.
+>
+> Then check for a second remote tool; scammers often install two.
+
+## F. "They said they refunded too much and I need to send it back"
+
+> Stop there; that's the refund scam. No money was sent to you. They either moved your own money
+> between your accounts (savings to checking is common) or edited the bank page on your screen.
+>
+> - Don't send anything. Hang up if they're still on the line, and turn off the internet.
+> - Call your bank on the number on your card and tell them exactly what happened.
+> - If you already bought gift cards, call the company that issued them right away with the card
+>   numbers and receipt; some can freeze unspent balances.
+> - Report it at reportfraud.ftc.gov (US) or Action Fraud (UK).
+> - Then remove the remote-control app they used and change your email password from your phone.
+>
+> Expect a "we can recover your money for a fee" call later. Same people.
+
+## G. "A pop-up says my computer is blocked and to call Microsoft"
+
+> It's a web page made to look like a system warning; Microsoft's error messages never include a
+> phone number. Close it: Ctrl + Shift + Esc → select your browser → End task. When you reopen
+> the browser, don't restore the old tabs. On a Mac: Command + Option + Esc → Force Quit.
+>
+> If you didn't call the number or let anyone connect, that's usually all you need to do. If
+> you did call and they connected, follow the steps for remote access (disconnect, bank, email
+> password from your phone, remove the app).
+
+## H. "I opened an invoice attachment and something installed"
+
+> Check Settings → Apps → Installed apps for anything installed today, especially
+> "ScreenConnect Client" followed by a long code, or AnyDesk, Atera, or similar. Those are
+> legitimate remote-control tools that some fake invoices install, and once installed they can
+> connect without asking you.
+>
+> Uninstall it, check `services.msc` for the same name, delete the attachment, and change your
+> email password from another device (the invoice may have come from a compromised contact).
+> If it's a work computer, tell IT now; they'd much rather hear it today.
+
+## I. "Someone asked me to open Quick Assist"
+
+> Quick Assist is Microsoft's own app, but criminals posing as IT support use it too (Microsoft
+> warned about this in 2024). It can't reconnect without a new code from you, so once it's closed
+> that session is over.
+>
+> What matters is what happened while it was open: check Installed apps for any remote-control
+> app (AnyDesk, ScreenConnect and so on), check Settings → Accounts → Other users for a new
+> account, and change passwords for anything they saw you sign into.
+
+## J. "Should I wipe my whole computer?"
+
+> Not necessarily. If you've removed the remote-control app, its service is gone, nothing odd
+> starts with Windows, there's no new user account, and a Defender Offline scan is clean, most
+> people are fine.
+>
+> Reset it (Settings → System → Recovery → Reset this PC, after backing up photos and documents)
+> if you find something you can't remove, if antivirus finds anything, or if you simply can't
+> relax using it. A local repair shop can do it in person. Don't let anyone do it remotely.

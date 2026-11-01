@@ -33,7 +33,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function GuidePage({ params }: Props) {
   const guide = getGuide((await params).slug);
   if (!guide) notFound();
-  const others = GUIDES.filter((g) => g.slug !== guide.slug);
+  // The next four guides in reading order, wrapping round to the start.
+  const at = GUIDES.indexOf(guide);
+  const others = [1, 2, 3, 4].map((n) => GUIDES[(at + n) % GUIDES.length]);
 
   return (
     <div className="pc">

@@ -1,0 +1,20 @@
+1
+00:00:00,050 --> 00:00:01,916
+Opened an invoice you weren't expecting?
+
+2
+00:00:02,416 --> 00:00:10,739
+Some of them install ScreenConnect, a remote control app. Once it's installed, they can connect without a code, and without you clicking anything.
+
+3
+00:00:11,239 --> 00:00:19,423
+Look in installed apps for ScreenConnect Client, followed by a long code. Uninstall every copy, and delete the file that installed it.
+
+4
+00:00:19,923 --> 00:00:26,052
+Or check everything in thirty seconds with PacketCheck. It's free, read only, and nothing is uploaded.
+
+5
+00:00:26,552 --> 00:00:30,301
+packetcheck.net. And nobody from PacketCheck will ever call you.
+
