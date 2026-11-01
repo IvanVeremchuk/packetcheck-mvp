@@ -4,7 +4,7 @@ Required environment variables:
 
 - `ABUSE_IP_KEY`: AbuseIPDB API key.
 - `OPENROUTER_API_KEY`: OpenRouter API key.
-- `OPENROUTER_MODEL`: Optional model override. Default: `gpt-4o-mini`.
+- `OPENROUTER_MODEL`: Optional model override. Default: `anthropic/claude-haiku-5.5`.
 - `CLERK_ISSUER`: Clerk token issuer URL used to verify JWTs.
 
 Optional auth environment variables:

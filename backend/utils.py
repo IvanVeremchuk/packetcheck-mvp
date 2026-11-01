@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import re
 import requests
@@ -9,63 +10,27 @@ load_dotenv()
 
 ABUSE_IP_KEY = os.getenv("ABUSE_IP_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
-OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "gpt-4o-mini")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
 
 
 def extract_ips(text: str) -> list[str]:
     """
-    Extract unique public IPv4 addresses from text.
-    Filters out private IP ranges: 10.x.x.x, 192.168.x.x, 172.16-31.x.x, 127.0.0.1
-    
-    Args:
-        text: Input text to search for IP addresses
-        
-    Returns:
-        List of unique public IPv4 addresses
+    Extract unique public IPv4 addresses from text, in the order they first appear.
+
+    Skips anything that is not a public internet address: private and local
+    ranges, 0.0.0.0, loopback, link-local, multicast, and the reserved
+    documentation ranges (192.0.2.x, 198.51.100.x, 203.0.113.x). Looking those
+    up on AbuseIPDB would only waste lookups.
     """
-    # Regex pattern to match IPv4 addresses
-    ip_pattern = re.compile(r'\b(?:\d{1,3}\.){3}\d{1,3}\b')
-    all_ips = ip_pattern.findall(text)
-    
-    public_ips = set()
-    
-    for ip in all_ips:
-        # Validate IP octets are in valid range (0-255)
-        octets = ip.split('.')
-        if len(octets) != 4:
-            continue
-            
+    seen: dict[str, None] = {}
+    for candidate in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text):
         try:
-            first_octet = int(octets[0])
-            second_octet = int(octets[1])
-            
-            # Validate all octets are in range 0-255
-            if not all(0 <= int(octet) <= 255 for octet in octets):
-                continue
-            
-            # Filter out private IP ranges
-            # 10.0.0.0/8
-            if first_octet == 10:
-                continue
-            
-            # 192.168.0.0/16
-            if first_octet == 192 and second_octet == 168:
-                continue
-            
-            # 172.16.0.0/12 (172.16.0.0 to 172.31.255.255)
-            if first_octet == 172 and 16 <= second_octet <= 31:
-                continue
-            
-            # 127.0.0.1 (localhost)
-            if ip == "127.0.0.1":
-                continue
-            
-            public_ips.add(ip)
+            ip = ipaddress.ip_address(candidate)
         except ValueError:
-            # Skip invalid IPs
             continue
-    
-    return list(public_ips)
+        if ip.is_global and not ip.is_multicast:
+            seen.setdefault(candidate, None)
+    return list(seen)
 
 
 def check_ip_abuse(ip: str) -> dict:
@@ -153,27 +118,60 @@ SCAN_SYSTEM_PROMPT = """You are PacketCheck, a calm security analyst helping a n
 someone has remote access to their computer (Remote Desktop, VNC, remote-control apps,
 remote-access trojans, tunnels, leftover backdoors after a scam or a fishy download).
 
-You receive a snapshot report of the computer's open ports, live connections, remote
-sessions, remote-control services, startup entries and admin accounts, the findings of
-a rule-based pre-check, and reputation data for the public IPs it talks to.
+You receive a snapshot report (open ports, live connections, sessions, remote-control
+services, startup entries, admin accounts), the findings of a rule-based pre-check, and
+reputation data for the public IPs it talks to. The first line names the operating system.
 
-Rules:
-- Judge from the evidence only. Say plainly when something is normal (browsers on 443,
-  Windows on 135/445/5040, Apple and Microsoft services) so the user can relax.
-- The rule-based findings may contain false alarms; confirm or downgrade them.
-- Never invent processes, IPs or files that are not in the report.
-- Write for someone who is not technical: short sentences, no jargon without a gloss.
-- Steps must be concrete and safe (where to click, what to uninstall). Never tell the
-  user to run downloaded scripts or disable security features.
+How to work:
+- Read every line of the report, not just the rule-based findings. The rules only know
+  port numbers and app names, so you must catch what they miss, for example:
+  - crypto miners (xmrig and similar) or anything burning CPU for someone else;
+  - Tor, DNS tunnels (dnscat, iodine) or other tools that hide traffic;
+  - shells or scripting tools (bash, sh, zsh, nc, python, osascript, powershell, cmd)
+    listening on a port, or connecting out to unusual ports;
+  - programs running from temporary, hidden, cache or shared folders (Temp, /tmp,
+    /private/tmp, /Users/Shared, Caches, AppData, names starting with a dot);
+  - startup entries that copy the name of Apple, Google, Microsoft or Adobe but run from an
+    odd place or run a shell, and entries with random-looking names;
+  - names that imitate system processes from another OS (kworker on a Mac, svchost outside
+    System32);
+  - remote sessions from an internet address, especially as root or Administrator;
+  - admin accounts the owner probably did not create, such as "support", "helpdesk",
+    "admin2" or "tech".
+- Every rule-based finding marked high must appear in your items: confirm it, or downgrade
+  it and say why. Never drop it silently.
+- Group lines that belong together into one item (the same program seen as a connection,
+  a listener and a startup entry is one item, with the startup entry as part of the fix).
+- Reputation: an abuse score of 0 means "no reports", not "safe" and not "suspicious".
+  Never call an address risky because of its score unless the score is 25 or more; judge it
+  by the program and port instead. Private and reserved addresses are not looked up.
+- Say plainly what is normal (browsers on 443, Windows on 135/445/5040, Apple and
+  Microsoft services) so the user can relax, but only when there is room.
+- Never invent processes, IPs, paths or files that are not in the report.
+
+How to write:
+- For someone who is not technical: short sentences, no jargon without a short gloss.
+- Name the exact program, port, path or account in each title.
+- Each action must say where to click on this operating system and what to remove, with
+  the exact path when the report shows one (for example: "Open Activity Monitor, select
+  xmrig, click Stop, then delete /Users/name/.xmrig"). Never tell the user to run downloaded
+  scripts or turn off security features.
+- When the computer looks deeply compromised (an attacker as root or admin, a fake system
+  startup entry, several backdoors), say in next_steps that removing items one by one may
+  not be enough, and that backing up files and reinstalling the system, or a trusted local
+  repair shop, is the safe option.
+- next_steps are in order, starting with disconnecting from the internet when the verdict is
+  "alert", and changing important passwords from a different device.
 
 Reply with JSON only, exactly this shape:
 {"verdict": "clear" | "review" | "alert",
  "headline": "one sentence, max 90 characters",
  "summary": "2-4 sentences in plain language",
  "items": [{"title": "...", "severity": "high" | "medium" | "low" | "ok",
-            "explanation": "1-2 sentences", "action": "1 sentence"}],
- "next_steps": ["up to 4 short steps in order"]}
-Keep items to the 6 most important, including at most 2 "ok" items about normal activity."""
+            "explanation": "1-2 sentences", "action": "1-2 sentences"}],
+ "next_steps": ["up to 5 short steps in order"]}
+List up to 10 items, most serious first. Include an "ok" item only when fewer than 10
+problems were found, and at most one."""
 
 
 def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[dict]) -> dict:
@@ -207,7 +205,7 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
             },
         ],
         "temperature": 0.1,
-        "max_tokens": 900,
+        "max_tokens": 2500,
         "response_format": {"type": "json_object"},
     }
     response = requests.post(
@@ -233,21 +231,21 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
 
     verdict = parsed.get("verdict") if parsed.get("verdict") in ("clear", "review", "alert") else "review"
     items = []
-    for item in (parsed.get("items") or [])[:8]:
+    for item in (parsed.get("items") or [])[:10]:
         if not isinstance(item, dict):
             continue
         items.append({
             "title": str(item.get("title", ""))[:160],
             "severity": item.get("severity") if item.get("severity") in ("high", "medium", "low", "ok") else "low",
             "explanation": str(item.get("explanation", ""))[:600],
-            "action": str(item.get("action", ""))[:300],
+            "action": str(item.get("action", ""))[:400],
         })
     return {
         "verdict": verdict,
         "headline": str(parsed.get("headline", ""))[:160],
         "summary": str(parsed.get("summary", ""))[:1200],
         "items": items,
-        "next_steps": [str(s)[:240] for s in (parsed.get("next_steps") or [])[:4]],
+        "next_steps": [str(s)[:240] for s in (parsed.get("next_steps") or [])[:5]],
         "model": OPENROUTER_MODEL,
         "tokens": data.get("usage", {}),
     }

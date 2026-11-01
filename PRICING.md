@@ -16,11 +16,12 @@ the free checker. The paid part is only the AI explanation + IP reputation looku
 
 ## What one AI check costs
 
-Model: `gpt-4o-mini` via OpenRouter, $0.15 per 1M input tokens, $0.60 per 1M output tokens.
+Model: `anthropic/claude-haiku-5.5` via OpenRouter, $0.10 per 1M input tokens, $0.50 per 1M output tokens
+(prices from OpenRouter's model list, 1 November 2026).
 
-- Input: system prompt (~450 tokens) + rule findings (~300) + condensed report (capped at 24,000
-  characters, usually 2,000–6,000 tokens) → up to ~7,000 tokens → **$0.0011**
-- Output: capped at 900 tokens → **$0.0005**
+- Input: system prompt (~1,100 tokens) + rule findings (~300) + condensed report (capped at 24,000
+  characters, usually 2,000–6,000 tokens) → up to ~7,700 tokens → **$0.0008**
+- Output: capped at 2,500 tokens → **$0.0013**
 - **About $0.002 per check, worst case.**
 
 IP lookups: AbuseIPDB free plan, 1,000 lookups a day. Each check looks up at most 12 public

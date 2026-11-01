@@ -35,7 +35,7 @@ the UTM tag on every link so PostHog shows where visitors came from.
 >    `netstat -ano`, `ss -tunap` or `lsof -i -n -P` output, and it sorts connections into
 >    expected / worth a look / red, with the reason for each.
 >
-> Both are free with no account. There's an optional AI explanation (gpt-4o-mini plus
+> Both are free with no account. There's an optional AI explanation (Claude Haiku plus
 > AbuseIPDB lookups on the public IPs) that costs $3 for 10, priced to cover tokens and Stripe's
 > fee. Three a month are free.
 >
@@ -118,7 +118,7 @@ the UTM tag on every link so PostHog shows where visitors came from.
 > PacketCheck checks a computer for remote access after a scam. The scan and the rules are
 > free; the paid part is an AI explanation of the report.
 >
-> One AI check costs me about $0.002 (gpt-4o-mini, ~7k input tokens worst case, 900 out).
+> One AI check costs me about $0.002 (Claude Haiku, ~8k input tokens worst case, 2.5k out).
 > So why not $1? Stripe takes $0.30 + 2.9% of every payment, which would be 33% of a dollar.
 > At $3, fees drop to 13% and ten checks still cost me two cents.
 >

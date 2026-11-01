@@ -136,7 +136,7 @@ def test_parser_accepts_fenced_json_and_cleans_values():
     assert out["verdict"] == "review"
     assert len(out["headline"]) == 160
     assert out["items"] == [{"title": "t", "severity": "low", "explanation": "", "action": ""}]
-    assert len(out["next_steps"]) == 4
+    assert len(out["next_steps"]) == 5
 
 
 def test_parser_rejects_non_json():
