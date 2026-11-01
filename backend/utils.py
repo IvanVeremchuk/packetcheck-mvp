@@ -11,6 +11,8 @@ load_dotenv()
 ABUSE_IP_KEY = os.getenv("ABUSE_IP_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
+# Used only when the main model errors or returns an empty or unreadable answer.
+OPENROUTER_FALLBACK_MODEL = os.getenv("OPENROUTER_FALLBACK_MODEL", "openai/gpt-4o-mini")
 
 
 def extract_ips(text: str) -> list[str]:
@@ -61,26 +63,93 @@ def check_ip_abuse(ip: str) -> dict:
     return response.json()
 
 
-def explain_ip_activity(ip: str, log_lines: list[str]) -> str:
+class AIError(ValueError):
+    """The model gave no usable answer after every attempt."""
+
+
+def _message_text(message: dict) -> str:
+    """The reply text, whether the API sent a string or a list of parts."""
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+    return (content or "").strip()
+
+
+def _parse_json(text: str) -> dict:
+    """The JSON object in a reply, allowing for code fences or a sentence around it."""
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        raise AIError("model did not return JSON")
+    try:
+        parsed = json.loads(text[start:end + 1])
+    except json.JSONDecodeError as error:
+        raise AIError(f"model returned broken JSON ({error.msg})") from None
+    if not isinstance(parsed, dict):
+        raise AIError("model did not return a JSON object")
+    return parsed
+
+
+def _chat(messages: list[dict], max_tokens: int, effort: str = "low", json_mode: bool = False):
     """
-    Ask OpenRouter to explain why an IP is suspicious and what to do next.
+    Call OpenRouter and return (text or parsed JSON, model used, usage).
+
+    Claude models on OpenRouter think by default, and thinking shares the
+    max_tokens budget, which can leave the answer empty. So thinking is kept
+    low, and an empty or unreadable answer is retried once without thinking,
+    then once on the fallback model.
     """
     if not OPENROUTER_API_KEY:
         raise ValueError("OPENROUTER_API_KEY environment variable is not set")
 
-    url = "https://openrouter.ai/api/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-    }
+    attempts = [(OPENROUTER_MODEL, effort, 45)]
+    if effort != "none":
+        attempts.append((OPENROUTER_MODEL, "none", 30))
+    if OPENROUTER_FALLBACK_MODEL and OPENROUTER_FALLBACK_MODEL != OPENROUTER_MODEL:
+        attempts.append((OPENROUTER_FALLBACK_MODEL, None, 30))
 
+    last_error = "no attempt made"
+    for model, attempt_effort, timeout in attempts:
+        payload = {"model": model, "messages": messages, "max_tokens": max_tokens}
+        if attempt_effort is not None:
+            payload["reasoning"] = {"effort": attempt_effort, "exclude": True}
+        if not model.startswith("anthropic/"):
+            payload["temperature"] = 0.1
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        try:
+            response = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={"Authorization": f"Bearer {OPENROUTER_API_KEY}", "Content-Type": "application/json"},
+                json=payload,
+                timeout=timeout,
+            )
+            response.raise_for_status()
+            data = response.json()
+            choices = data.get("choices") or []
+            if not choices:
+                raise AIError("model returned no answer")
+            text = _message_text(choices[0].get("message") or {})
+            if not text:
+                reason = choices[0].get("finish_reason") or "unknown"
+                raise AIError(f"model returned an empty answer (finish reason: {reason})")
+            result = _parse_json(text) if json_mode else text
+            return result, model, data.get("usage", {})
+        except (requests.RequestException, AIError, ValueError) as error:
+            last_error = str(error)[:200]
+            print(f"AI attempt failed: model={model} effort={attempt_effort}: {last_error}", flush=True)
+    raise AIError(last_error)
+
+
+def explain_ip_activity(ip: str, log_lines: list[str]) -> str:
+    """
+    Ask OpenRouter to explain why an IP is suspicious and what to do next.
+    """
     # Keep prompt concise and limit log context to reduce token usage.
     context_lines = log_lines[:3] if log_lines else []
     context_text = "\n".join(context_lines) if context_lines else "(no matching log lines)"
 
-    payload = {
-        "model": OPENROUTER_MODEL,
-        "messages": [
+    text, _, _ = _chat(
+        [
             {
                 "role": "system",
                 "content": "You are a security analyst. Respond in 3-6 short bullet points.",
@@ -95,23 +164,10 @@ def explain_ip_activity(ip: str, log_lines: list[str]) -> str:
                 ),
             },
         ],
-        "temperature": 0.2,
-        "max_tokens": 200,
-    }
-
-    response = requests.post(url, headers=headers, json=payload, timeout=20)
-    response.raise_for_status()
-    data = response.json()
-
-    choices = data.get("choices", [])
-    if not choices:
-        raise ValueError("OpenRouter response missing choices")
-    message = choices[0].get("message", {})
-    content = message.get("content", "").strip()
-    if not content:
-        raise ValueError("OpenRouter response missing content")
-    return content
-
+        max_tokens=400,
+        effort="none",
+    )
+    return text
 
 
 SCAN_SYSTEM_PROMPT = """You are PacketCheck, a calm security analyst helping a non-expert decide whether
@@ -179,9 +235,6 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
     Ask the model for a plain-language verdict on a remote-access scan.
     Returns the parsed JSON object described in SCAN_SYSTEM_PROMPT.
     """
-    if not OPENROUTER_API_KEY:
-        raise ValueError("OPENROUTER_API_KEY environment variable is not set")
-
     findings_text = "\n".join(
         f"- [{f.get('severity')}] {f.get('title')}: {'; '.join(f.get('evidence', [])[:3])}"
         for f in local_findings
@@ -191,9 +244,8 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
         for r in ip_reputation
     ) or "- not checked"
 
-    payload = {
-        "model": OPENROUTER_MODEL,
-        "messages": [
+    parsed, model, usage = _chat(
+        [
             {"role": "system", "content": SCAN_SYSTEM_PROMPT},
             {
                 "role": "user",
@@ -204,30 +256,10 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
                 ),
             },
         ],
-        "temperature": 0.1,
-        "max_tokens": 2500,
-        "response_format": {"type": "json_object"},
-    }
-    response = requests.post(
-        "https://openrouter.ai/api/v1/chat/completions",
-        headers={"Authorization": f"Bearer {OPENROUTER_API_KEY}", "Content-Type": "application/json"},
-        json=payload,
-        timeout=45,
+        max_tokens=6000,
+        effort="low",
+        json_mode=True,
     )
-    response.raise_for_status()
-    data = response.json()
-    choices = data.get("choices", [])
-    if not choices:
-        raise ValueError("model returned no answer")
-    content = (choices[0].get("message", {}).get("content") or "").strip()
-    # Some models wrap JSON in a code fence despite response_format.
-    if content.startswith("```"):
-        content = content.strip("`")
-        content = content[content.find("{"):]
-    start, end = content.find("{"), content.rfind("}")
-    if start == -1 or end == -1:
-        raise ValueError("model did not return JSON")
-    parsed = json.loads(content[start:end + 1])
 
     verdict = parsed.get("verdict") if parsed.get("verdict") in ("clear", "review", "alert") else "review"
     items = []
@@ -246,6 +278,6 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
         "summary": str(parsed.get("summary", ""))[:1200],
         "items": items,
         "next_steps": [str(s)[:240] for s in (parsed.get("next_steps") or [])[:5]],
-        "model": OPENROUTER_MODEL,
-        "tokens": data.get("usage", {}),
+        "model": model,
+        "tokens": usage,
     }
