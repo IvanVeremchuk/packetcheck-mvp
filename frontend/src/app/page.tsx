@@ -7,10 +7,12 @@ import PricingTable from "@/components/landing/PricingTable";
 import Faq from "@/components/landing/Faq";
 import Reveal from "@/components/landing/Reveal";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
+import StructuredData from "@/components/landing/StructuredData";
 
 export default function Home() {
   return (
     <div className="pc">
+      <StructuredData />
       <header className="pc-hero">
         <div className="pc-hero__left">
           <Mark />

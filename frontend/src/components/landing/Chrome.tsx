@@ -48,6 +48,7 @@ export function Footer() {
       <span className="pc-foot__right">
         <a href="https://commons.wikimedia.org/wiki/File:Switchboard_in_the_early_1900s.jpg">Photo: public domain</a>
         {" · "}© {new Date().getFullYear()} · <Link href="/legal">Privacy</Link>
+        {" · "}<a href="mailto:hello@packetcheck.net">hello@packetcheck.net</a>
       </span>
     </footer>
   );
