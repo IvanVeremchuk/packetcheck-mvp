@@ -62,7 +62,7 @@ export default function ReadPanel() {
       <div className="pc-plate" ref={plateRef}>
         <div className="pc-plate__head">
           <h2 className="pc-h2" id="reads-title">What the scan reads</h2>
-          <p>Six places a remote connection shows itself. This is the report from the example PC above.</p>
+          <p>Six places a remote connection shows itself. This is an example report (not your computer).</p>
         </div>
 
         <div className="pc-plate__notes pc-plate__notes--left">
@@ -73,7 +73,7 @@ export default function ReadPanel() {
           <div data-ui className="pc-panel" data-focus={focus ?? undefined}>
             <div className="pc-panel__top">
               <strong style={{ fontWeight: 500 }}>packetcheck-report.txt</strong>
-              <span className="ui-muted">Windows 11 · 4.2 s</span>
+              <span className="ui-muted">Example, not your computer</span>
             </div>
             <div className={cls("ports")} id="part-ports">
               <h3>Open ports</h3>

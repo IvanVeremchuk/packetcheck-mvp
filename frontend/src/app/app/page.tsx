@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAuth, useUser, UserButton } from "@clerk/nextjs";
@@ -10,7 +10,7 @@ import { analyze, condenseForAI } from "@/lib/scan/analyze";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
 import { Mark } from "@/components/landing/Chrome";
-import { REPORT_KEY } from "@/components/landing/PasteChecker";
+import { AUTO_ASK_KEY, REPORT_KEY } from "@/components/landing/PasteChecker";
 
 type AnalysisResult = {
   ip: string;
@@ -46,7 +46,7 @@ async function readError(response: Response, fallback: string) {
 }
 
 export default function AppPage() {
-  const { getToken } = useAuth();
+  const { getToken, isLoaded } = useAuth();
   const { user } = useUser();
   const searchParams = useSearchParams();
   const checkoutStatus = searchParams?.get("checkout");
@@ -68,6 +68,10 @@ export default function AppPage() {
   const [asking, setAsking] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
 
+  // Guards against a second request: a double click, a re-render or React Strict Mode.
+  const inFlight = useRef(false);
+  const [autoAsk, setAutoAsk] = useState(false);
+
   useEffect(() => {
     try {
       const pending = sessionStorage.getItem(REPORT_KEY);
@@ -75,13 +79,17 @@ export default function AppPage() {
         // One-time handoff from the landing page; sessionStorage only exists after hydration.
         setReport(pending);
         sessionStorage.removeItem(REPORT_KEY);
+        if (sessionStorage.getItem(AUTO_ASK_KEY)) setAutoAsk(true);
       }
+      sessionStorage.removeItem(AUTO_ASK_KEY);
     } catch {
       // storage unavailable
     }
   }, []);
 
-  const askAI = async () => {
+  const askAI = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setAsking(true);
     setScanError(null);
     setOpinion(null);
@@ -112,9 +120,19 @@ export default function AppPage() {
       setScanError(message);
       posthog.capture("scan_ai_failed", { message });
     } finally {
+      inFlight.current = false;
       setAsking(false);
     }
-  };
+  }, [getToken, local, report]);
+
+  // Arrived from the home page's "Get the AI second opinion" button: that click already
+  // asked for it, so run it once here instead of showing the same button again.
+  useEffect(() => {
+    if (!autoAsk || !isLoaded || local.verdict === "empty") return;
+    if (monthlyLeft <= 0 && credits <= 0) return;
+    setAutoAsk(false);
+    void askAI();
+  }, [autoAsk, isLoaded, local.verdict, monthlyLeft, credits, askAI]);
 
   // ---- IP log analysis (existing feature)
   const [logText, setLogText] = useState("");
@@ -325,7 +343,7 @@ export default function AppPage() {
                 value={logText}
                 onChange={(e) => setLogText(e.target.value)}
                 spellCheck={false}
-                placeholder="Feb 03 10:12:01 server sshd[1234]: Failed password for root from 192.0.2.1"
+                placeholder="Paste your server log here."
               />
               <div className="pc-app__actions">
                 <button type="button" className="pc-btn" onClick={handleAnalyze} disabled={loading}>

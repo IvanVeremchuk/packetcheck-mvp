@@ -5,7 +5,7 @@
   It lists who your computer is listening for, who it is talking to right now,
   whether Remote Desktop is on, which remote-control tools are installed, what
   starts with Windows, and who has admin rights. The report is saved to your
-  Desktop and copied to the clipboard so you can paste it at packetcheck.net.
+  Desktop, copied to the clipboard and opened, so you can paste it at packetcheck.net.
 
   Run it:
     powershell -ExecutionPolicy Bypass -File .\packetcheck-scan.ps1
@@ -195,9 +195,12 @@ $file = Join-Path $desktop 'packetcheck-report.txt'
 $out | Set-Content -Path $file -Encoding UTF8
 $copied = $false
 try { $out -join "`r`n" | Set-Clipboard; $copied = $true } catch { }
+# Open the saved file too (default text editor), so it is on screen if the paste is needed again.
+try { Start-Process -FilePath $file } catch { }
 
 Write-Host ''
 Write-Host "  Report saved to: $file" -ForegroundColor Gray
-if ($copied) { Write-Host '  It is also on your clipboard.' -ForegroundColor Gray }
-Write-Host '  Paste it at https://packetcheck.net/#check for the full free read.' -ForegroundColor Green
+if ($copied) { Write-Host '  Log copied. Paste it on packetcheck.net' -ForegroundColor Green }
+else { Write-Host '  Open the file above, copy everything in it, and paste it on packetcheck.net' -ForegroundColor Green }
+Write-Host '  (Paste it at https://packetcheck.net/#check for the full free read.)' -ForegroundColor Gray
 Write-Host ''

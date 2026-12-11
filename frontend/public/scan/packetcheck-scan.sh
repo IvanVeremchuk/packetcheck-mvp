@@ -145,11 +145,25 @@ T=$(grep '^PROC' "$OUT" | cut -f2 | sort -u | tr '\n' ' ')
 if [ -n "$T" ]; then echo "  ! Remote-control or unusual programs running: $T"; FOUND=1; fi
 [ $FOUND -eq 0 ] && echo '  No obvious remote access spotted in the quick check.'
 
+# Copy the log to the clipboard and open the file, so the next step is just "paste".
+# Skipped quietly when the tool is missing. Neither step changes anything on the system.
+COPIED=0
 if [ -n "$PACKETCHECK_NOCLIP" ]; then :
-elif command -v pbcopy >/dev/null 2>&1; then pbcopy < "$OUT" && COPIED=1
-elif command -v xclip >/dev/null 2>&1; then xclip -selection clipboard < "$OUT" && COPIED=1
-elif command -v wl-copy >/dev/null 2>&1; then wl-copy < "$OUT" && COPIED=1; fi
+elif command -v pbcopy >/dev/null 2>&1; then pbcopy < "$OUT" 2>/dev/null && COPIED=1
+elif command -v wl-copy >/dev/null 2>&1 && [ -n "$WAYLAND_DISPLAY" ]; then wl-copy < "$OUT" 2>/dev/null && COPIED=1
+elif command -v xclip >/dev/null 2>&1 && [ -n "$DISPLAY" ]; then xclip -selection clipboard < "$OUT" 2>/dev/null && COPIED=1
+fi
+
+if [ -n "$PACKETCHECK_NOOPEN" ]; then :
+elif [ "$OS" = "Darwin" ] && command -v open >/dev/null 2>&1; then open "$OUT" >/dev/null 2>&1 || true
+elif command -v xdg-open >/dev/null 2>&1 && { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; }; then
+  (xdg-open "$OUT" >/dev/null 2>&1 &) || true
+fi
 
 printf '\n  Report saved to: %s\n' "$OUT"
-[ "${COPIED:-0}" = "1" ] && echo '  It is also on your clipboard.'
-printf '  Paste it at https://packetcheck.net/#check for the full free read.\n\n'
+if [ "$COPIED" = "1" ]; then
+  echo '  Log copied. Paste it on packetcheck.net'
+else
+  echo '  Open the file above, copy everything in it, and paste it on packetcheck.net'
+fi
+printf '  (Paste it at https://packetcheck.net/#check for the full free read.)\n\n'

@@ -8,17 +8,20 @@ import { analyze, SAMPLE_WINDOWS_NETSTAT } from "@/lib/scan/analyze";
 import ScanResultView from "@/components/scan/ScanResultView";
 
 export const REPORT_KEY = "pc:pending-report";
+export const AUTO_ASK_KEY = "pc:auto-ask";
 
 function stash(text: string) {
   try {
     sessionStorage.setItem(REPORT_KEY, text);
+    // One click on the home page is the click: the app page runs the AI check by itself.
+    sessionStorage.setItem(AUTO_ASK_KEY, "1");
   } catch {
     // Private mode: the user can paste again in the app.
   }
 }
 
 export default function PasteChecker() {
-  const [text, setText] = useState(SAMPLE_WINDOWS_NETSTAT);
+  const [text, setText] = useState("");
   const deferred = useDeferredValue(text);
   const result = useMemo(() => analyze(deferred), [deferred]);
   const isSample = text === SAMPLE_WINDOWS_NETSTAT;
@@ -28,12 +31,12 @@ export default function PasteChecker() {
       <div className="pc-split__in">
         <div className="pc-split__label">
           <label htmlFor="pc-input">
-            {isSample ? "An example: a Windows PC after a fake support call. Replace it with yours." : "Your report"}
+            {isSample ? "EXAMPLE LOG (not your computer): a Windows PC after a fake support call. Clear it, then paste yours." : "Your report"}
           </label>
           <span>
             <button type="button" onClick={() => setText("")}>Clear</button>
             {" · "}
-            <button type="button" onClick={() => setText(SAMPLE_WINDOWS_NETSTAT)}>Example</button>
+            <button type="button" onClick={() => setText(SAMPLE_WINDOWS_NETSTAT)}>Example log (not your computer)</button>
           </span>
         </div>
         <textarea
@@ -47,7 +50,7 @@ export default function PasteChecker() {
           }}
           spellCheck={false}
           autoComplete="off"
-          placeholder={"Paste the scanner report here,\nor netstat -ano, ss -tunap, lsof -i output."}
+          placeholder={"Paste your log here.\n(The scanner copies it for you. You can also paste netstat -ano, ss -tunap or lsof -i output.)"}
         />
         <h2 className="pc-split__head" id="check-title">Paste it in.</h2>
       </div>
