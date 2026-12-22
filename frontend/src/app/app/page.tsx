@@ -10,7 +10,7 @@ import { analyze, condenseForAI } from "@/lib/scan/analyze";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
 import { Footer, Mark } from "@/components/landing/Chrome";
-import { AUTO_ASK_KEY, REPORT_KEY } from "@/components/landing/PasteChecker";
+import { REPORT_KEY } from "@/components/landing/PasteChecker";
 
 type AnalysisResult = {
   ip: string;
@@ -46,7 +46,7 @@ async function readError(response: Response, fallback: string) {
 }
 
 export default function AppPage() {
-  const { getToken, isLoaded } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const searchParams = useSearchParams();
   const checkoutStatus = searchParams?.get("checkout");
@@ -73,15 +73,22 @@ export default function AppPage() {
   const [autoAsk, setAutoAsk] = useState(false);
 
   useEffect(() => {
+    // "ask=1" comes only from a fresh click on the home page. Take it out of the address at once,
+    // so a reload or a later visit never starts a check.
+    const url = new URL(window.location.href);
+    const ask = url.searchParams.get("ask") === "1";
+    if (ask) {
+      url.searchParams.delete("ask");
+      window.history.replaceState(null, "", url);
+    }
     try {
       const pending = sessionStorage.getItem(REPORT_KEY);
       if (pending) {
         // One-time handoff from the landing page; sessionStorage only exists after hydration.
         setReport(pending);
         sessionStorage.removeItem(REPORT_KEY);
-        if (sessionStorage.getItem(AUTO_ASK_KEY)) setAutoAsk(true);
+        if (ask) setAutoAsk(true);
       }
-      sessionStorage.removeItem(AUTO_ASK_KEY);
     } catch {
       // storage unavailable
     }
@@ -89,6 +96,10 @@ export default function AppPage() {
 
   const askAI = useCallback(async () => {
     if (inFlight.current) return;
+    if (!isSignedIn) {
+      setScanError("Sign in first. Your report has not been sent.");
+      return;
+    }
     inFlight.current = true;
     setAsking(true);
     setScanError(null);
@@ -123,16 +134,17 @@ export default function AppPage() {
       inFlight.current = false;
       setAsking(false);
     }
-  }, [getToken, local, report]);
+  }, [getToken, isSignedIn, local, report]);
 
   // Arrived from the home page's "Get the AI second opinion" button: that click already
-  // asked for it, so run it once here instead of showing the same button again.
+  // asked for it, so run it once here instead of showing the same button again. Decided once, on
+  // arrival: signing in or getting credits later does not start it.
   useEffect(() => {
-    if (!autoAsk || !isLoaded || local.verdict === "empty") return;
-    if (monthlyLeft <= 0 && credits <= 0) return;
+    if (!autoAsk || !isLoaded) return;
     setAutoAsk(false);
+    if (!isSignedIn || local.verdict === "empty" || (monthlyLeft <= 0 && credits <= 0)) return;
     void askAI();
-  }, [autoAsk, isLoaded, local.verdict, monthlyLeft, credits, askAI]);
+  }, [autoAsk, isLoaded, isSignedIn, local.verdict, monthlyLeft, credits, askAI]);
 
   // ---- IP log analysis (existing feature)
   const [logText, setLogText] = useState("");
@@ -349,7 +361,7 @@ export default function AppPage() {
                 <button type="button" className="pc-btn" onClick={handleAnalyze} disabled={loading}>
                   {loading ? "Checking addresses…" : "Check the IPs in this log"}
                 </button>
-                <span className="pc-app__hint">Every public IP is looked up on AbuseIPDB. Uses 1 check.</span>
+                <span className="pc-app__hint">Every public IP is looked up on AbuseIPDB. Uses 1 check, even if a lookup fails.</span>
               </div>
               {errorMessage ? <p className="pc-app__error" role="alert">{errorMessage}</p> : null}
             </section>

@@ -8,13 +8,12 @@ import { analyze, SAMPLE_WINDOWS_NETSTAT } from "@/lib/scan/analyze";
 import ScanResultView from "@/components/scan/ScanResultView";
 
 export const REPORT_KEY = "pc:pending-report";
-export const AUTO_ASK_KEY = "pc:auto-ask";
+// "ask=1" is what lets the app page run the AI check by itself: only this click puts it there.
+const ASK_URL = "/app?tab=scan&ask=1";
 
 function stash(text: string) {
   try {
     sessionStorage.setItem(REPORT_KEY, text);
-    // One click on the home page is the click: the app page runs the AI check by itself.
-    sessionStorage.setItem(AUTO_ASK_KEY, "1");
   } catch {
     // Private mode: the user can paste again in the app.
   }
@@ -89,13 +88,14 @@ export default function PasteChecker() {
               </button>
             ) : result.verdict !== "empty" ? (
               <>
+                <span>The AI second opinion uses 1 check.</span>
                 <SignedIn>
-                  <Link href="/app?tab=scan" className="pc-btn" onClick={() => stash(box.own)}>
+                  <Link href={ASK_URL} className="pc-btn" onClick={() => stash(box.own)}>
                     Get the AI second opinion
                   </Link>
                 </SignedIn>
                 <SignedOut>
-                  <SignUpButton forceRedirectUrl="/app?tab=scan" signInForceRedirectUrl="/app?tab=scan">
+                  <SignUpButton forceRedirectUrl={ASK_URL} signInForceRedirectUrl={ASK_URL}>
                     <button type="button" className="pc-btn" onClick={() => stash(box.own)}>
                       Get the AI second opinion
                     </button>

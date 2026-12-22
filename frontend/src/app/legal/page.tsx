@@ -72,7 +72,8 @@ export default function LegalPage() {
             what to do with the results.
           </p>
           <p>
-            Checks are charged only when an answer is delivered. Pack credits do not expire. Pro renews
+            An AI second opinion is charged only when the answer is delivered. A server log check uses 1
+            check when you start it, even if it finds no addresses or a lookup fails. Pack credits do not expire. Pro renews
             monthly until you cancel, and you keep it until the end of the period you paid for.
           </p>
           <p>
