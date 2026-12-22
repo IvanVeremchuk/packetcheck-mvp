@@ -119,14 +119,23 @@ def _update_clerk_user_metadata(user_id: str, public_metadata: dict) -> bool:
     return resp.status_code == 200
 
 
+def _credits_bought(metadata: dict) -> int:
+    """Every credit bought: one entry in "packs" for each pack, plus the older total in "credits"."""
+    packs = metadata.get("packs")
+    values = packs.values() if isinstance(packs, dict) else []
+    per_pack = sum(max(int(v), 0) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool))
+    return int(metadata.get("credits", 0) or 0) + per_pack
+
+
 def _allowance(metadata: dict) -> dict:
     """
     What an account has left, and which allowance pays for the next check.
 
-    Order: the monthly allowance (free or Pro), then prepaid credits. Two
-    numbers make up the credits, each written by one side only, so a purchase
-    and a charge can never overwrite each other:
-    - "credits": every credit bought. Only the Stripe webhook changes it.
+    Order: the monthly allowance (free or Pro), then prepaid credits. Credits
+    bought and credits spent are kept apart, each written by one side only, so
+    a purchase and a charge can never overwrite each other:
+    - "packs": one entry per pack bought. Only the Stripe webhook adds to it.
+    - "credits": packs from before "packs" existed, and credits given by hand.
     - "credits_used": every credit spent. Only this backend changes it.
     """
     plan = metadata.get("plan", "free")
@@ -136,7 +145,7 @@ def _allowance(metadata: dict) -> dict:
     if metadata.get("analyses_month", "") != month:
         count = 0
     credits_used = int(metadata.get("credits_used", 0) or 0)
-    credits = max(int(metadata.get("credits", 0) or 0) - credits_used, 0)
+    credits = max(_credits_bought(metadata) - credits_used, 0)
 
     source = None
     if count < limit:

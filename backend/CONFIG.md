@@ -21,9 +21,16 @@ Usage limits (optional):
 
 Usage counters, kept in each user's Clerk public metadata:
 - `analyses_month`, `analyses_count`: checks used from the monthly allowance. Written by this backend.
-- `credits`: credits bought, a total that only goes up. Written by the Stripe webhook in the frontend.
-- `credits_used`: credits spent. Written by this backend. What is left is `credits - credits_used`.
+- `packs`: one entry for each pack bought, for example `{"3f9a1c07be52": 10}`. Written by the Stripe webhook in
+  the frontend. The name comes from the Stripe checkout, so two packs paid at once are two entries, and an event
+  that arrives twice changes nothing.
+- `credits`: packs bought before `packs` existed, and credits given by hand.
+- `credits_used`: credits spent. Written by this backend. What is left is
+  `credits` + all `packs` - `credits_used`.
 - `plan`: `free` or `pro`. Written by the Stripe webhook.
+
+The site adds this up too, in `frontend/src/lib/credits.ts`. When this changes, deploy the backend first:
+an older backend does not count `packs`.
 
 Each counter has one writer, so a purchase made while a check is running is never lost. To give someone
 credits by hand, raise `credits`.

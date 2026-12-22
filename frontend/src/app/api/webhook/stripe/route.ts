@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { headers } from "next/headers";
 import { clerkClient } from "@clerk/nextjs/server";
-import { purchaseFrom } from "@/lib/purchase";
+import { deliver } from "@/lib/purchase";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -35,39 +35,11 @@ export async function POST(req: Request) {
 
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = event.data.object as Stripe.Checkout.Session;
-    const purchase = purchaseFrom(event.type, session);
-    const clerkUserId =
-      session.client_reference_id ?? session.metadata?.clerkUserId ?? null;
+    const client = await clerkClient();
+    // If this throws, Stripe gets a 500 and sends the event again, which is safe to repeat.
+    const clerkUserId = await deliver(event.type, session, client.users, PACK_CREDITS);
 
-    if (clerkUserId && purchase) {
-      const client = await clerkClient();
-      const user = await client.users.getUser(clerkUserId);
-      const current = (user.publicMetadata || {}) as Record<string, unknown>;
-
-      if (purchase === "pack") {
-        // Stripe can deliver an event twice, or two events for one session; credit each session once.
-        const privateMeta = (user.privateMetadata || {}) as Record<string, unknown>;
-        const credited = Array.isArray(privateMeta.credited_sessions)
-          ? (privateMeta.credited_sessions as string[])
-          : [];
-        if (!credited.includes(session.id)) {
-          const credits = Number(current.credits ?? 0) || 0;
-          // Write only our own keys (Clerk merges them), so a check that is being charged at this
-          // moment keeps its counters. The backend counts spent credits in "credits_used".
-          await client.users.updateUserMetadata(clerkUserId, {
-            publicMetadata: { credits: credits + PACK_CREDITS },
-            privateMetadata: {
-              credited_sessions: [...credited, session.id].slice(-25),
-            },
-          });
-        }
-      } else {
-        // Keep credits and usage counters; only switch the plan.
-        await client.users.updateUserMetadata(clerkUserId, {
-          publicMetadata: { plan: "pro" },
-        });
-      }
-
+    if (clerkUserId) {
       const customerId =
         typeof session.customer === "string"
           ? session.customer

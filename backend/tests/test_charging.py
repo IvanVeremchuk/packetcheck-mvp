@@ -37,11 +37,11 @@ class FakeClerk:
         return MagicMock(status_code=200)
 
     def buy_pack(self):
-        """What the Stripe webhook does: it only raises the number of credits bought."""
-        self.metadata["credits"] = self.metadata.get("credits", 0) + 10
+        """What the Stripe webhook does: it only adds an entry for the new pack."""
+        self.metadata["packs"] = {**self.metadata.get("packs", {}), f"pack{len(self.metadata.get('packs', {}))}": 10}
 
     def credits_left(self):
-        return self.metadata.get("credits", 0) - self.metadata.get("credits_used", 0)
+        return self.metadata.get("credits", 0) + sum(self.metadata.get("packs", {}).values()) - self.metadata.get("credits_used", 0)
 
 
 @pytest.fixture

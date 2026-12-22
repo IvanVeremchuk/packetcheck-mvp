@@ -11,6 +11,7 @@ import {
   addressSummary, CHARGE_RULE, cutSummary, IPV4_ONLY, lookupSummary, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES,
   type AddressCount, type Lookups,
 } from "@/lib/checks";
+import { creditsLeft } from "@/lib/credits";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
@@ -66,7 +67,7 @@ export default function AppPage() {
   const limit = plan === "pro" ? PRO_MONTHLY : FREE_MONTHLY;
   const [usage, setUsage] = useState<{ monthly_left: number; credits: number } | null>(null);
   const monthlyLeft = usage?.monthly_left ?? Math.max(limit - used, 0);
-  const credits = usage?.credits ?? Math.max(Number(meta.credits ?? 0) - Number(meta.credits_used ?? 0), 0);
+  const credits = usage?.credits ?? creditsLeft(meta);
 
   // ---- remote-access scan
   const [report, setReport] = useState("");
