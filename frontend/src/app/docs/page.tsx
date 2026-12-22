@@ -2,12 +2,13 @@ import Link from "next/link";
 import "../landing.css";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
 import { SCANNERS } from "@/lib/scan/scanners";
-import type { Metadata } from "next";
+import { pageMeta } from "@/lib/meta";
 
-export const metadata: Metadata = {
-  title: "How the scan works · PacketCheck",
+export const metadata = pageMeta({
+  path: "/docs",
+  title: "How the scan works",
   description: "How to run the PacketCheck scanner on Windows, macOS and Linux, what it checks, and the API.",
-};
+});
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.packetcheck.net";
 

@@ -1,12 +1,13 @@
 import Link from "next/link";
 import "../landing.css";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
-import type { Metadata } from "next";
+import { pageMeta } from "@/lib/meta";
 
-export const metadata: Metadata = {
-  title: "Privacy and terms · PacketCheck",
+export const metadata = pageMeta({
+  path: "/legal",
+  title: "Privacy and terms",
   description: "What PacketCheck reads, what leaves your computer and when.",
-};
+});
 
 export default function LegalPage() {
   return (

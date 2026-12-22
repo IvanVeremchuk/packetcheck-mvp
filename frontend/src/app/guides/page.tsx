@@ -2,13 +2,13 @@ import Link from "next/link";
 import "../landing.css";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
 import { GUIDES } from "@/lib/guides";
-import type { Metadata } from "next";
+import { pageMeta } from "@/lib/meta";
 
-export const metadata: Metadata = {
-  title: "Guides · PacketCheck",
+export const metadata = pageMeta({
+  path: "/guides",
+  title: "Guides",
   description: "Plain-language guides for checking a computer after a remote-access scam.",
-  alternates: { canonical: "/guides" },
-};
+});
 
 export default function GuidesPage() {
   return (

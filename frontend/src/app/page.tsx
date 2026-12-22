@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import "./landing.css";
 import ScanLauncher from "@/components/landing/ScanLauncher";
@@ -8,6 +9,9 @@ import Faq from "@/components/landing/Faq";
 import Reveal from "@/components/landing/Reveal";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
 import StructuredData from "@/components/landing/StructuredData";
+
+// Title, description and preview come from the layout.
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default function Home() {
   return (
