@@ -7,6 +7,8 @@ import json
 import os
 import jwt
 import requests
+import threading
+from contextlib import contextmanager
 from datetime import datetime
 from jwt import InvalidTokenError, PyJWKClient
 
@@ -209,6 +211,34 @@ def commit_usage(user_id: str, reserved: dict) -> dict:
     }
 
 
+_running_checks: set[str] = set()
+_running_lock = threading.Lock()
+
+
+@contextmanager
+def one_check_at_a_time(user_id: str):
+    """
+    Hold the account's only place for a running check, log or scan.
+
+    A check is charged at its end, so without this, many sent at once would all
+    pass the "is anything left" test and share one charge. The place is given
+    back however the check ends. A visitor who leaves does not stop the check,
+    so it is given back when the work is done. Holds for one server process.
+    """
+    with _running_lock:
+        if user_id in _running_checks:
+            raise HTTPException(
+                status_code=409,
+                detail="You already have a check running. Wait for it to finish.",
+            )
+        _running_checks.add(user_id)
+    try:
+        yield
+    finally:
+        with _running_lock:
+            _running_checks.discard(user_id)
+
+
 class LogText(BaseModel):
     log_text: str
 
@@ -229,6 +259,11 @@ def analyze_log(log: LogText, response: Response, user_id: str = Depends(verify_
         days, None when unknown) and country. When a check was charged, the
         X-Usage header holds what is left, as JSON.
     """
+    with one_check_at_a_time(user_id):
+        return _run_log_check(log.log_text, response, user_id)
+
+
+def _run_log_check(log_text: str, response: Response, user_id: str) -> list[dict]:
     reserved = reserve_usage(user_id)
 
     # Validate that ABUSE_IP_KEY is set
@@ -239,13 +274,13 @@ def analyze_log(log: LogText, response: Response, user_id: str = Depends(verify_
         )
     
     # Extract IPs from log text
-    ips = extract_ips(log.log_text)
+    ips = extract_ips(log_text)
     
     if not ips:
         return []
     
     results = []
-    log_lines = log.log_text.splitlines()
+    log_lines = log_text.splitlines()
     
     # Check each IP against AbuseIPDB
     for ip in ips:
@@ -327,6 +362,11 @@ def scan_report(req: ScanRequest, user_id: str = Depends(verify_clerk_token)):
     if len(report) > MAX_SCAN_CHARS:
         report = report[:MAX_SCAN_CHARS]
 
+    with one_check_at_a_time(user_id):
+        return _run_scan(report, req.local_findings, user_id)
+
+
+def _run_scan(report: str, local_findings: list[LocalFinding], user_id: str) -> dict:
     reserved = reserve_usage(user_id)
 
     ip_reputation = []
@@ -349,7 +389,7 @@ def scan_report(req: ScanRequest, user_id: str = Depends(verify_clerk_token)):
     try:
         opinion = explain_scan(
             report,
-            [f.model_dump() for f in req.local_findings[:25]],
+            [f.model_dump() for f in local_findings[:25]],
             ip_reputation,
         )
     except Exception as error:

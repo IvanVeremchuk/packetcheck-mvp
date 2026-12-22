@@ -28,6 +28,11 @@ Usage counters, kept in each user's Clerk public metadata:
 Each counter has one writer, so a purchase made while a check is running is never lost. To give someone
 credits by hand, raise `credits`.
 
+One check at a time: an account can have one check running, log or scan. A second one gets 409. This is
+kept in the memory of one server process, so run the backend as a single process (one worker, one
+instance). With more, each would allow one check, and checks sent at once could share a charge again; that
+would need a lock they all share, such as Redis.
+
 Endpoints:
 - `POST /analyze`: IP reputation for a server log. Charges one check only when at least one lookup succeeded.
 - `POST /scan`: AI second opinion on a remote-access scan report. Body: `report_text`, `local_findings`, `local_verdict`. Charges one check only on success.
