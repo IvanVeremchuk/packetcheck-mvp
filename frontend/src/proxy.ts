@@ -1,23 +1,11 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-const isPublicRoute = createRouteMatcher([
-  "/",
-  "/pricing(.*)",
-  "/docs(.*)",
-  "/legal(.*)",
-  "/guides(.*)",
-  "/sign-in(.*)",
-  "/sign-up(.*)",
-  "/api/webhook/stripe",
-  "/api/stripe/webhook",
-  // These two check the sign-in themselves and answer 401, which sends the buyer to /sign-in.
-  // Behind this check they would answer 404 instead.
-  "/api/checkout",
-  "/api/billing-portal",
-]);
+// Only the app needs a sign-in. Everything else is open, so a new page is never locked by accident and
+// a mistyped address shows the 404 page. API routes check the sign-in themselves and answer 401.
+const isPrivateRoute = createRouteMatcher(["/app", "/app/(.*)"]);
 
 const proxy = clerkMiddleware(async (auth, req) => {
-  if (!isPublicRoute(req)) {
+  if (isPrivateRoute(req)) {
     await auth.protect();
   }
 });
