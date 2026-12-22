@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import posthog from "posthog-js";
 import { SignedIn, SignedOut, SignUpButton } from "@clerk/nextjs";
@@ -21,32 +21,55 @@ function stash(text: string) {
 }
 
 export default function PasteChecker() {
-  const [text, setText] = useState("");
-  const deferred = useDeferredValue(text);
-  const result = useMemo(() => analyze(deferred), [deferred]);
-  const isSample = text === SAMPLE_WINDOWS_NETSTAT;
+  // The example is never put into the visitor's own text: the box shows one or the other, so the
+  // two cannot mix. Both change (and defer) together, so a result always keeps its right label.
+  const [box, setBox] = useState({ own: "", example: false });
+  const shown = useDeferredValue(box);
+  const result = useMemo(() => analyze(shown.example ? SAMPLE_WINDOWS_NETSTAT : shown.own), [shown]);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const setOwn = (own: string) => setBox({ own, example: false });
+  const closeExample = () => {
+    setBox((b) => ({ ...b, example: false }));
+    input.current?.focus();
+  };
 
   return (
     <section className="pc-split ph-no-capture" id="check" aria-labelledby="check-title">
       <div className="pc-split__in">
         <div className="pc-split__label">
           <label htmlFor="pc-input">
-            {isSample ? "EXAMPLE LOG (not your computer): a Windows PC after a fake support call. Clear it, then paste yours." : "Your report"}
+            {box.example ? "EXAMPLE LOG (not your computer): a Windows PC after a fake support call." : "Your report"}
           </label>
           <span>
-            <button type="button" onClick={() => setText("")}>Clear</button>
-            {" · "}
-            <button type="button" onClick={() => setText(SAMPLE_WINDOWS_NETSTAT)}>Example log (not your computer)</button>
+            {box.example ? (
+              <button type="button" onClick={closeExample}>Close the example</button>
+            ) : (
+              <>
+                <button type="button" onClick={() => setOwn("")}>Clear</button>
+                {" · "}
+                <button type="button" onClick={() => setBox((b) => ({ ...b, example: true }))}>
+                  Example log (not your computer)
+                </button>
+              </>
+            )}
           </span>
         </div>
         <textarea
           id="pc-input"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
+          ref={input}
+          value={box.example ? SAMPLE_WINDOWS_NETSTAT : box.own}
+          readOnly={box.example}
+          onChange={(e) => setOwn(e.target.value)}
           onPaste={(e) => {
             // Only the shape of the result is recorded, never the pasted text.
-            const pasted = analyze(e.clipboardData.getData("text"));
+            const clip = e.clipboardData.getData("text");
+            const pasted = analyze(clip);
             posthog.capture("paste_checked", { format: pasted.format, verdict: pasted.verdict, findings: pasted.findings.length });
+            if (box.example && clip) {
+              // Pasting over the example replaces it.
+              e.preventDefault();
+              setOwn(clip);
+            }
           }}
           spellCheck={false}
           autoComplete="off"
@@ -57,19 +80,23 @@ export default function PasteChecker() {
 
       <div className="pc-split__out">
         <div data-ui style={{ border: 0, background: "transparent", flex: 1, display: "flex", flexDirection: "column" }}>
-          <ScanResultView result={result} />
+          <ScanResultView result={result} example={shown.example} />
           <div className="pc-result__foot" style={{ marginTop: 16 }}>
             <span>Checked in your browser. Nothing has been sent anywhere.</span>
-            {result.verdict !== "empty" && !isSample ? (
+            {box.example || shown.example ? (
+              <button type="button" className="pc-btn" onClick={closeExample}>
+                Close the example and paste my log
+              </button>
+            ) : result.verdict !== "empty" ? (
               <>
                 <SignedIn>
-                  <Link href="/app?tab=scan" className="pc-btn" onClick={() => stash(text)}>
+                  <Link href="/app?tab=scan" className="pc-btn" onClick={() => stash(box.own)}>
                     Get the AI second opinion
                   </Link>
                 </SignedIn>
                 <SignedOut>
                   <SignUpButton forceRedirectUrl="/app?tab=scan" signInForceRedirectUrl="/app?tab=scan">
-                    <button type="button" className="pc-btn" onClick={() => stash(text)}>
+                    <button type="button" className="pc-btn" onClick={() => stash(box.own)}>
                       Get the AI second opinion
                     </button>
                   </SignUpButton>

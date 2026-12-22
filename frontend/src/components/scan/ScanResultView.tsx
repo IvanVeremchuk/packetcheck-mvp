@@ -31,11 +31,17 @@ const VERDICT: Record<ScanResult["verdict"], { title: string; text: string }> = 
 
 const SEV_LABEL = { high: "High", medium: "Check", low: "Low", info: "Info" } as const;
 
-export default function ScanResultView({ result }: { result: ScanResult }) {
-  const v = VERDICT[result.verdict];
+// Shown instead of the real verdict while the example log is open, so nobody reads it as their own result.
+const EXAMPLE = {
+  title: "Example, not your computer",
+  text: "This is what a log with signs of remote access looks like. Nothing here is about your computer. Close the example and paste your own log to check it.",
+};
+
+export default function ScanResultView({ result, example = false }: { result: ScanResult; example?: boolean }) {
+  const v = example ? EXAMPLE : VERDICT[result.verdict];
   return (
     <div className="pc-result" aria-live="polite">
-      <div className={`pc-result__verdict pc-result__verdict--${result.verdict}`}>
+      <div className={`pc-result__verdict pc-result__verdict--${example ? "empty" : result.verdict}`}>
         <strong>{v.title}</strong>
         <p>{v.text}</p>
         {result.verdict !== "empty" ? (
@@ -57,7 +63,7 @@ export default function ScanResultView({ result }: { result: ScanResult }) {
                     <span className="ui-dot" />
                     {SEV_LABEL[f.severity]}
                   </span>
-                  <span className="pc-finding__title">{f.title}</span>
+                  <span className="pc-finding__title">{example ? "Example: " : ""}{f.title}</span>
                 </summary>
                 <div className="pc-finding__body">
                   <p>{f.detail}</p>

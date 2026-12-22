@@ -59,7 +59,8 @@ export default function Home() {
                   ports, live connections, Remote Desktop settings, remote-control apps, startup entries and
                   admin accounts. It writes nothing and sends nothing.
                 </p>
-                <pre data-ui className="pc-term pc-runin__evidence" aria-label="Scanner output"><code>
+                <pre data-ui className="pc-term pc-runin__evidence" aria-label="Example scanner output, not your computer"><code>
+<span className="t-dim">  Example, not your computer</span>{"\n\n"}
 <span className="t-ok">  PacketCheck quick scan</span>{"\n"}
 <span className="t-dim">  Read-only. Nothing is changed or uploaded.</span>{"\n\n"}
 <span className="t-dim">  [1/6] Network connections{"\n"}  [2/6] Remote Desktop and active sessions{"\n"}  [3/6] Remote-control services and programs{"\n"}  [4/6] Programs that start automatically{"\n"}  [5/6] Administrator accounts{"\n"}  [6/6] Antivirus status</span>{"\n\n"}
@@ -77,6 +78,7 @@ export default function Home() {
                   red, with what to click for each one.
                 </p>
                 <div data-ui className="pc-verdict pc-runin__evidence">
+                  <span className="ui-muted">Example, not your computer</span>
                   <div className="ui-row" style={{ justifyContent: "space-between" }}>
                     <strong style={{ fontWeight: 500 }}>23 connections sorted</strong>
                     <span className="ui-muted">in your browser</span>
@@ -101,6 +103,7 @@ export default function Home() {
                   whether it is normal, and the exact steps to close it.
                 </p>
                 <div data-ui className="pc-verdict pc-runin__evidence">
+                  <span className="ui-muted">Example, not your computer</span>
                   <span className="ui-pill ui-pill--high" style={{ width: "fit-content" }}><span className="ui-dot" />Alert</span>
                   <strong style={{ fontWeight: 500, fontSize: 16 }}>svcupd.exe is talking to a known attack server</strong>
                   <span className="ui-muted">
