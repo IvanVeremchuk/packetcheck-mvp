@@ -89,6 +89,20 @@ def _parse_json(text: str) -> dict:
     return parsed
 
 
+def _text(value) -> str:
+    """A text field of the model's JSON; a missing or null one is empty, not the word "None"."""
+    return "" if value is None else str(value).strip()
+
+
+def _says_something(parsed: dict) -> bool:
+    """Whether a scan answer has any text to show: a verdict word alone is not an answer."""
+    items = [i for i in (parsed.get("items") or []) if isinstance(i, dict)]
+    return bool(
+        _text(parsed.get("headline")) or _text(parsed.get("summary"))
+        or any(_text(i.get("title")) or _text(i.get("explanation")) for i in items)
+    )
+
+
 def _chat(messages: list[dict], max_tokens: int, effort: str = "low", json_mode: bool = False):
     """
     Call OpenRouter and return (text or parsed JSON, model used, usage).
@@ -133,6 +147,8 @@ def _chat(messages: list[dict], max_tokens: int, effort: str = "low", json_mode:
                 reason = choices[0].get("finish_reason") or "unknown"
                 raise AIError(f"model returned an empty answer (finish reason: {reason})")
             result = _parse_json(text) if json_mode else text
+            if json_mode and not _says_something(result):
+                raise AIError("model returned an empty answer (no headline, summary or items)")
             return result, model, data.get("usage", {})
         except (requests.RequestException, AIError, ValueError) as error:
             last_error = str(error)[:200]
@@ -283,15 +299,15 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
         if not isinstance(item, dict):
             continue
         items.append({
-            "title": str(item.get("title", ""))[:160],
+            "title": _text(item.get("title"))[:160],
             "severity": item.get("severity") if item.get("severity") in ("high", "medium", "low", "ok") else "low",
-            "explanation": str(item.get("explanation", ""))[:600],
-            "action": str(item.get("action", ""))[:400],
+            "explanation": _text(item.get("explanation"))[:600],
+            "action": _text(item.get("action"))[:400],
         })
     return {
         "verdict": verdict,
-        "headline": str(parsed.get("headline", ""))[:160],
-        "summary": str(parsed.get("summary", ""))[:1200],
+        "headline": _text(parsed.get("headline"))[:160],
+        "summary": _text(parsed.get("summary"))[:1200],
         "items": items,
         "next_steps": [str(s)[:240] for s in (parsed.get("next_steps") or [])[:5]],
         "model": model,
