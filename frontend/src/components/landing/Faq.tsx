@@ -32,6 +32,10 @@ const QA: Array<{ q: string; a: string }> = [
     a: "Paste it straight into the checker. It reads netstat -ano, netstat -an, netstat -tunap, ss -tunap and lsof -i -n -P. For one-line runs, use irm …/packetcheck-scan.ps1 | iex on Windows or curl -fsSL …/packetcheck-scan.sh | sh elsewhere.",
   },
   {
+    q: "Can I check a server log too?",
+    a: "Yes, with a free account. In the app, open Server log IPs and paste an SSH, firewall or web server log. Every public address in it is looked up on AbuseIPDB, and an address with an abuse score over 50 gets an AI explanation. Each log uses 1 AI check: 3 a month are free, then $3 for 10 more or $5 a month for 150.",
+  },
+  {
     q: "Something is red. What now?",
     a: "Disconnect from the internet first. Then uninstall what was flagged, remove its startup entry, run a full antivirus scan and change your passwords from another device.",
   },
