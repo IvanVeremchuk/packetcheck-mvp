@@ -2,6 +2,7 @@ import Link from "next/link";
 import "../landing.css";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
 import { SCANNERS } from "@/lib/scan/scanners";
+import { CHARGE_RULE } from "@/lib/checks";
 import { pageMeta } from "@/lib/meta";
 
 export const metadata = pageMeta({
@@ -105,7 +106,7 @@ export default function DocsPage() {
           <h2 id="api-title">API</h2>
           <p className="pc-docs__lead">
             Both endpoints need <code>Authorization: Bearer &lt;Clerk session token&gt;</code> and use one AI
-            check each.
+            check each. {CHARGE_RULE} An account can have one check running; a second one gets a 409 answer.
           </p>
           <div className="pc-docs__api">
             <div>
@@ -117,7 +118,7 @@ export default function DocsPage() {
     { "severity": "high", "title": "...", "evidence": ["..."] }
   ]
 }`}</code></pre>
-              <p>Returns <code>verdict</code>, <code>headline</code>, <code>summary</code>, <code>items</code>, <code>next_steps</code>, <code>ip_reputation</code> and the remaining <code>usage</code>. Not charged if it fails.</p>
+              <p>Returns <code>verdict</code>, <code>headline</code>, <code>summary</code>, <code>items</code>, <code>next_steps</code>, <code>ip_reputation</code> and the remaining <code>usage</code>.</p>
             </div>
             <div>
               <strong><code>POST {API}/analyze</code></strong>

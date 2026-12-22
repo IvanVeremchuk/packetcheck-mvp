@@ -1,6 +1,7 @@
 import Link from "next/link";
 import "../landing.css";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
+import { CHARGE_RULE } from "@/lib/checks";
 import { pageMeta } from "@/lib/meta";
 
 export const metadata = pageMeta({
@@ -72,7 +73,7 @@ export default function LegalPage() {
             what to do with the results.
           </p>
           <p>
-            A check is charged only when an answer is delivered. Pack credits do not expire. Pro renews
+            {CHARGE_RULE} Pack credits do not expire. Pro renews
             monthly until you cancel, and you keep it until the end of the period you paid for.
           </p>
           <p>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CHARGE_RULE } from "@/lib/checks";
 
 const QA: Array<{ q: string; a: string }> = [
   {
@@ -30,6 +31,10 @@ const QA: Array<{ q: string; a: string }> = [
   {
     q: "I already have netstat or ss output.",
     a: "Paste it straight into the checker. It reads netstat -ano, netstat -an, netstat -tunap, ss -tunap and lsof -i -n -P. For one-line runs, use irm …/packetcheck-scan.ps1 | iex on Windows or curl -fsSL …/packetcheck-scan.sh | sh elsewhere.",
+  },
+  {
+    q: "When is an AI check charged?",
+    a: CHARGE_RULE,
   },
   {
     q: "Can I check a server log too?",

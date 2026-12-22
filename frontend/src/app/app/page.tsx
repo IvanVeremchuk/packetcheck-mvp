@@ -7,6 +7,7 @@ import { useAuth, useUser, UserButton } from "@clerk/nextjs";
 import posthog from "posthog-js";
 import "../landing.css";
 import { analyze, condenseForAI } from "@/lib/scan/analyze";
+import { CHARGE_RULE } from "@/lib/checks";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
@@ -290,7 +291,7 @@ export default function AppPage() {
                     {asking ? "Asking the AI…" : "Get the AI second opinion"}
                   </button>
                 )}
-                <span className="pc-app__hint">Uses 1 check. If it fails, you are not charged.</span>
+                <span className="pc-app__hint">Uses 1 check. {CHARGE_RULE}</span>
               </div>
               {scanError ? <p className="pc-app__error" role="alert">{scanError}</p> : null}
             </section>
@@ -384,7 +385,7 @@ export default function AppPage() {
                 <span className="pc-app__hint">
                   {isLoaded && !isSignedIn
                     ? "You are signed out, so this log cannot be sent. Copy it first: the page clears when you sign in."
-                    : "Every public IP is looked up on AbuseIPDB. Uses 1 check. If it fails, you are not charged."}
+                    : `Every public IP is looked up on AbuseIPDB. Uses 1 check. ${CHARGE_RULE}`}
                 </span>
               </div>
               {errorMessage ? <p className="pc-app__error" role="alert">{errorMessage}</p> : null}
