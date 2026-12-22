@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { headers } from "next/headers";
 import { clerkClient } from "@clerk/nextjs/server";
+import { purchaseFrom } from "@/lib/purchase";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -32,19 +33,19 @@ export async function POST(req: Request) {
     );
   }
 
-  if (event.type === "checkout.session.completed") {
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = event.data.object as Stripe.Checkout.Session;
+    const purchase = purchaseFrom(event.type, session);
     const clerkUserId =
       session.client_reference_id ?? session.metadata?.clerkUserId ?? null;
 
-    if (clerkUserId) {
+    if (clerkUserId && purchase) {
       const client = await clerkClient();
       const user = await client.users.getUser(clerkUserId);
       const current = (user.publicMetadata || {}) as Record<string, unknown>;
-      const isPack = session.metadata?.kind === "pack";
 
-      if (isPack) {
-        // Stripe can deliver the same event twice; credit each session once.
+      if (purchase === "pack") {
+        // Stripe can deliver an event twice, or two events for one session; credit each session once.
         const privateMeta = (user.privateMetadata || {}) as Record<string, unknown>;
         const credited = Array.isArray(privateMeta.credited_sessions)
           ? (privateMeta.credited_sessions as string[])

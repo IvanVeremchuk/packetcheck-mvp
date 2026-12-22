@@ -24,7 +24,8 @@ Stripe (for Checkout):
 - `PACK_CREDITS` (optional, default 10: checks added per pack; `credits` in Clerk is the total ever bought, see `backend/CONFIG.md`)
 - `STRIPE_WEBHOOK_SECRET` (required for webhook verification)
 - Webhook URL: `/api/webhook/stripe`
-- Webhook events: `checkout.session.completed`, `customer.subscription.deleted`
+- Webhook events: `checkout.session.completed`, `checkout.session.async_payment_succeeded` (slow payments such as
+  bank debit; credits are added only when Stripe says "paid"), `customer.subscription.deleted`
 
 ## Deployment (Render backend + Vercel frontend)
 
