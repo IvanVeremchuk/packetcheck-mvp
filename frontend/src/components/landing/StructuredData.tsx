@@ -33,7 +33,7 @@ const data = {
       operatingSystem: "Windows, macOS, Linux",
       publisher: { "@id": `${SITE}/#org` },
       offers: [
-        { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
+        { "@type": "Offer", name: "Free (3 AI checks a month)", price: "0", priceCurrency: "USD" },
         { "@type": "Offer", name: "Check pack (10 AI checks)", price: "3", priceCurrency: "USD" },
         { "@type": "Offer", name: "Pro (150 AI checks a month)", price: "5", priceCurrency: "USD" },
       ],

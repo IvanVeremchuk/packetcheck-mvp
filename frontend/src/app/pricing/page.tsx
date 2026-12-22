@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Pricing · PacketCheck",
-  description: "Free scanner and browser check. AI second opinions from $3 for 10.",
+  description: "Free scanner and browser check. 3 free AI checks a month, then $3 for 10 more or $5 a month for 150.",
 };
 
 export default function PricingPage() {

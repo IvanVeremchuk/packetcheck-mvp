@@ -32,7 +32,7 @@ export default function Home() {
             <ul className="pc-hero__facts">
               <li>Windows, macOS, Linux</li>
               <li>Changes nothing</li>
-              <li>AI second opinion from $3</li>
+              <li>3 free AI checks a month, then $3 for 10 more</li>
             </ul>
           </div>
         </div>

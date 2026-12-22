@@ -14,7 +14,7 @@ type Plan = {
 
 const ROWS = [
   "Scanner and in-browser check",
-  "AI second opinions",
+  "AI checks (second opinions)",
   "IP reputation (AbuseIPDB)",
   "Server log IP analysis",
   "Account",
@@ -64,7 +64,7 @@ export default function PricingTable({ headingLevel = 2 }: { headingLevel?: 1 | 
           <thead>
             <tr>
               <th scope="col">
-                <H className="pc-h2" id="pricing-title">Pay only for AI checks</H>
+                <H className="pc-h2" id="pricing-title">Pay only for extra AI checks</H>
               </th>
               {PLANS.map((p) => (
                 <th key={p.id} scope="col" className={p.pick ? "is-pick" : undefined}>
@@ -98,7 +98,7 @@ export default function PricingTable({ headingLevel = 2 }: { headingLevel?: 1 | 
       </div>
 
       <div className="pc-plans-mobile">
-        <H className="pc-h2" style={{ marginBottom: 8 }}>Pay only for AI checks</H>
+        <H className="pc-h2" style={{ marginBottom: 8 }}>Pay only for extra AI checks</H>
         {PLANS.map((p) => (
           <div key={p.id} className={`pc-pmob${p.pick ? " is-pick" : ""}`}>
             <h3>{p.name}, {p.price}{p.period ? ` ${p.period}` : ""}</h3>
