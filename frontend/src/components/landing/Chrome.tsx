@@ -21,7 +21,7 @@ export function AccountLink() {
     <>
       <SignedOut>
         <SignInButton>
-          <button type="button" className="pc-link" style={{ background: "none", border: 0, padding: 0, font: "inherit", cursor: "pointer" }}>
+          <button type="button" className="pc-link pc-signin">
             Sign in
           </button>
         </SignInButton>

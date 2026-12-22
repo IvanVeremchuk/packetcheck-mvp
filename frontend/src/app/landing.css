@@ -253,6 +253,7 @@
 .pc-bar nav { display: flex; gap: 24px; font-size: 15px; align-items: center; }
 .pc-bar nav a { text-decoration: none; }
 .pc-bar nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pc-signin { background: none; border: 0; padding: 0; font: inherit; font-weight: 500; color: inherit; cursor: pointer; }
 
 /* section entrance */
 .pc-reveal > * { transition: opacity 700ms var(--ease-out), transform 700ms var(--ease-out); }
@@ -271,8 +272,10 @@
   .pc-hero { grid-template-columns: 1fr; min-height: 0; }
   .pc-hero__right { order: -1; min-height: 58svh; padding: 72px 16px 24px; }
   .pc-hero__left { padding: 32px 20px 8px; gap: 24px; }
-  .pc-hero__left > .pc-mark { position: absolute; top: 20px; left: 20px; z-index: 2; }
-  .pc-hero__top-link { top: 22px; right: 20px; }
+  .pc-hero__left > .pc-mark { position: absolute; top: 12px; left: 20px; z-index: 2; }
+  .pc-hero__top-link { top: 12px; right: 20px; align-items: center; }
+  /* Header and footer links: a finger needs 44px. */
+  .pc-mark, .pc-hero__top-link a, .pc-signin, .pc-bar nav a, .pc-foot a { display: inline-flex; align-items: center; min-height: 44px; }
   .pc-hero h1 { font-size: clamp(2rem, 8.4vw, 2.6rem); }
   .pc-runin { grid-template-columns: minmax(0, 1fr); }
   .pc-runin__aside { position: static; margin-bottom: 40px; }
@@ -304,8 +307,8 @@
   .pc-faq__pane { display: none; }
   .pc-faq__inline { display: block; margin: 10px 0 4px 22px; font-size: 17px; line-height: 1.5; }
   .pc-band { grid-template-columns: 1fr; }
-  .pc-foot { grid-template-columns: 1fr; gap: 8px; padding: 20svh 20px 24px; font-size: 14px; }
-  .pc-foot nav { flex-wrap: wrap; gap: 16px; }
+  .pc-foot { grid-template-columns: 1fr; gap: 4px; padding: 20svh 20px 24px; font-size: 14px; }
+  .pc-foot nav { flex-wrap: wrap; gap: 0 20px; }
   .pc-foot__right { text-align: left; }
 }
 
