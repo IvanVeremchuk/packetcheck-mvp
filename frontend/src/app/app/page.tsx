@@ -11,6 +11,7 @@ import {
   addressSummary, CHARGE_RULE, cutSummary, IPV4_ONLY, lookupSummary, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES,
   type AddressCount, type Lookups,
 } from "@/lib/checks";
+import { backend, CheckError, CONNECTION_LOST, WAITING_TEXT, type Waiting } from "@/lib/backend";
 import { creditsLeft } from "@/lib/credits";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
@@ -38,7 +39,6 @@ type Opinion = {
   usage?: { plan: string; monthly_left: number; credits: number };
 };
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
 const FREE_MONTHLY = 3;
 const PRO_MONTHLY = 150;
 
@@ -51,6 +51,29 @@ async function readError(response: Response, fallback: string) {
     // not JSON
   }
   return body || fallback;
+}
+
+type Failure = { text: string; retry: boolean };
+
+function failure(error: unknown): Failure {
+  if (error instanceof CheckError) return { text: error.message, retry: error.retry };
+  return { text: error instanceof Error ? error.message : "Unexpected error", retry: true };
+}
+
+// On a phone the button is often the last thing on the screen: bring the note under it into view.
+const intoView = (note: HTMLElement | null) => note?.scrollIntoView({ block: "nearest" });
+
+function WaitingNote({ waiting }: { waiting: "starting" | "late" }) {
+  return <p ref={intoView} className="pc-app__partial pc-app__waiting" role="status">{WAITING_TEXT[waiting]}</p>;
+}
+
+function FailureNote({ failed, onRetry }: { failed: Failure; onRetry: () => void }) {
+  return (
+    <div ref={intoView} className="pc-app__error" role="alert">
+      <p>{failed.text}</p>
+      {failed.retry ? <button type="button" className="pc-link pc-app__retry" onClick={onRetry}>Try again</button> : null}
+    </div>
+  );
 }
 
 export default function AppPage() {
@@ -69,6 +92,24 @@ export default function AppPage() {
   const monthlyLeft = usage?.monthly_left ?? Math.max(limit - used, 0);
   const credits = usage?.credits ?? creditsLeft(meta);
 
+  // The backend may be asleep: start it now, so it is ready when the visitor asks for a check.
+  useEffect(() => {
+    if (isSignedIn) backend.wake();
+  }, [isSignedIn]);
+  // Set while a check waits for the backend to start.
+  const [waiting, setWaiting] = useState<Waiting>(null);
+  const freshToken = useCallback(() => getToken({ skipCache: true }), [getToken]);
+  // After a lost connection nobody knows if the check was charged: read the account again.
+  const readAccountAgain = useCallback(async (error: unknown) => {
+    if (!(error instanceof CheckError) || error.message !== CONNECTION_LOST) return;
+    try {
+      await user?.reload();
+      setUsage(null);
+    } catch {
+      // still offline
+    }
+  }, [user]);
+
   // ---- remote-access scan
   const [report, setReport] = useState("");
   const local = useMemo(() => analyze(report), [report]);
@@ -76,7 +117,7 @@ export default function AppPage() {
   // What was sent for the opinion on screen; the text in the box can change afterwards.
   const [sent, setSent] = useState<Condensed | null>(null);
   const [asking, setAsking] = useState(false);
-  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<Failure | null>(null);
 
   // Guards against a second request: a double click, a re-render or React Strict Mode.
   const inFlight = useRef(false);
@@ -107,7 +148,7 @@ export default function AppPage() {
   const askAI = useCallback(async () => {
     if (inFlight.current) return;
     if (!isSignedIn) {
-      setScanError("Sign in first. Your report has not been sent.");
+      setScanError({ text: "Sign in first. Your report has not been sent.", retry: false });
       return;
     }
     inFlight.current = true;
@@ -117,37 +158,32 @@ export default function AppPage() {
     try {
       posthog.capture("scan_ai_started", { local_verdict: local.verdict, findings: local.findings.length });
       const condensed = condenseForAI(report);
-      const token = await getToken();
-      const response = await fetch(`${API_BASE_URL}/scan`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({
-          report_text: condensed.text,
-          report_cut: condensed.cut,
-          local_verdict: local.verdict,
-          local_findings: local.findings.map((f) => ({
-            severity: f.severity,
-            title: f.title,
-            detail: f.detail,
-            evidence: f.evidence,
-          })),
-        }),
-      });
-      if (!response.ok) throw new Error(await readError(response, "The AI check failed."));
-      const data = (await response.json()) as Opinion;
+      const answer = await backend.check("/scan", {
+        report_text: condensed.text,
+        report_cut: condensed.cut,
+        local_verdict: local.verdict,
+        local_findings: local.findings.map((f) => ({
+          severity: f.severity,
+          title: f.title,
+          detail: f.detail,
+          evidence: f.evidence,
+        })),
+      }, freshToken, setWaiting);
+      const data = answer.data as Opinion;
       setSent(condensed);
       setOpinion(data);
       if (data.usage) setUsage(data.usage);
       posthog.capture("scan_ai_completed", { verdict: data.verdict });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unexpected error";
-      setScanError(message);
-      posthog.capture("scan_ai_failed", { message });
+      const failed = failure(error);
+      setScanError(failed);
+      void readAccountAgain(error);
+      posthog.capture("scan_ai_failed", { message: failed.text });
     } finally {
       inFlight.current = false;
       setAsking(false);
     }
-  }, [getToken, isSignedIn, local, report]);
+  }, [freshToken, isSignedIn, local, readAccountAgain, report]);
 
   // Arrived from the home page's "Get the AI second opinion" button: that click already
   // asked for it, so run it once here instead of showing the same button again. Decided once, on
@@ -163,7 +199,7 @@ export default function AppPage() {
   const [logText, setLogText] = useState("");
   const [results, setResults] = useState<AnalysisResult[]>([]);
   const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [logError, setLogError] = useState<Failure | null>(null);
   const [logNotice, setLogNotice] = useState<string | null>(null);
   const [addresses, setAddresses] = useState<AddressCount | null>(null);
 
@@ -176,39 +212,32 @@ export default function AppPage() {
     // The page can outlive the sign-in (another tab, an ended session): never send a log then.
     if (!isSignedIn) return;
     if (!logText.trim()) {
-      setErrorMessage("Paste log text or upload a .txt file first.");
+      setLogError({ text: "Paste log text or upload a .txt file first.", retry: false });
       return;
     }
     setLoading(true);
-    setErrorMessage(null);
+    setLogError(null);
     setLogNotice(null);
     setAddresses(null);
     setResults([]);
     try {
       posthog.capture("analysis_started");
-      const sessionToken = await getToken();
-      const response = await fetch(`${API_BASE_URL}/analyze`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
-        },
-        body: JSON.stringify({ log_text: logText }),
-      });
-      if (!response.ok) throw new Error(await readError(response, "Failed to analyze logs."));
-      const data = (await response.json()) as AnalysisResult[];
+      const answer = await backend.check("/analyze", { log_text: logText }, freshToken, setWaiting);
+      const data = answer.data as AnalysisResult[];
       // Sent only when a check was charged, so the "checks left" line is right without a reload.
-      const left = response.headers.get("X-Usage");
+      const left = answer.headers.get("X-Usage");
       if (left) setUsage(JSON.parse(left));
-      const count = response.headers.get("X-Addresses");
+      const count = answer.headers.get("X-Addresses");
       if (count) setAddresses(JSON.parse(count));
       setResults(data);
       if (data.length === 0) setLogNotice(NO_ADDRESSES);
       else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. You were not charged. Try again later.");
       posthog.capture("analysis_completed", { result_count: data.length });
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unexpected error");
-      posthog.capture("analysis_failed", { message: error instanceof Error ? error.message : "Unexpected error" });
+      const failed = failure(error);
+      setLogError(failed);
+      void readAccountAgain(error);
+      posthog.capture("analysis_failed", { message: failed.text });
     } finally {
       setLoading(false);
     }
@@ -303,12 +332,13 @@ export default function AppPage() {
                   <SubscribeButton kind="pack" label="Buy 10 checks for $3" className="pc-btn" />
                 ) : (
                   <button type="button" className="pc-btn" onClick={askAI} disabled={asking || local.verdict === "empty"}>
-                    {asking ? "Asking the AI…" : "Get the AI second opinion"}
+                    {asking ? (waiting ? "Starting the checker…" : "Asking the AI…") : "Get the AI second opinion"}
                   </button>
                 )}
+                {asking && waiting ? <WaitingNote waiting={waiting} /> : null}
+                {scanError ? <FailureNote failed={scanError} onRetry={askAI} /> : null}
                 <span className="pc-app__hint">Uses 1 check. {CHARGE_RULE}</span>
               </div>
-              {scanError ? <p className="pc-app__error" role="alert">{scanError}</p> : null}
             </section>
 
             <section className="pc-app__out" aria-label="Results">
@@ -398,16 +428,17 @@ export default function AppPage() {
                   </Link>
                 ) : (
                   <button type="button" className="pc-btn" onClick={handleAnalyze} disabled={loading || !isSignedIn}>
-                    {loading ? "Checking addresses…" : "Check the IPs in this log"}
+                    {loading ? (waiting ? "Starting the checker…" : "Checking addresses…") : "Check the IPs in this log"}
                   </button>
                 )}
+                {loading && waiting ? <WaitingNote waiting={waiting} /> : null}
+                {logError ? <FailureNote failed={logError} onRetry={handleAnalyze} /> : null}
                 <span className="pc-app__hint">
                   {isLoaded && !isSignedIn
                     ? "You are signed out, so this log cannot be sent. Copy it first: the page clears when you sign in."
                     : `The first ${MAX_ADDRESSES} public IPv4 addresses in the log are looked up on AbuseIPDB. IPv6 addresses are not checked. Uses 1 check. ${CHARGE_RULE}`}
                 </span>
               </div>
-              {errorMessage ? <p className="pc-app__error" role="alert">{errorMessage}</p> : null}
             </section>
             <section className="pc-app__out" aria-label="Results">
               {logNotice ? <p className="pc-app__partial" role="status">{logNotice}</p> : null}

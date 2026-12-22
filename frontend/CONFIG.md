@@ -27,6 +27,12 @@ Stripe (for Checkout):
 - Webhook events: `checkout.session.completed`, `checkout.session.async_payment_succeeded` (slow payments such as
   bank debit; credits are added only when Stripe says "paid"), `customer.subscription.deleted`
 
+## When the backend is asleep
+
+A free Render service stops after 15 minutes without a request and needs about a minute to start. `src/lib/backend.ts`
+wakes it when a signed-in visitor opens `/app` or somebody uses the sign-in form, and a check waits up to 2 minutes
+for it before the report is sent. So a check that never started is never charged.
+
 ## Deployment (Render backend + Vercel frontend)
 
 1. After deploying backend on Render, note the service URL (e.g. `https://packetcheck-mvp.onrender.com`).
