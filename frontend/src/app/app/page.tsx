@@ -9,7 +9,7 @@ import "../landing.css";
 import { analyze, condenseForAI } from "@/lib/scan/analyze";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
-import { Mark } from "@/components/landing/Chrome";
+import { Footer, Mark } from "@/components/landing/Chrome";
 import { AUTO_ASK_KEY, REPORT_KEY } from "@/components/landing/PasteChecker";
 
 type AnalysisResult = {
@@ -375,6 +375,8 @@ export default function AppPage() {
           </div>
         )}
       </main>
+
+      <Footer />
     </div>
   );
 }

@@ -23,7 +23,7 @@ export default function LegalPage() {
       <main className="pc-docs">
         <article className="pc-legal">
           <h1 className="pc-h2">Privacy and terms</h1>
-          <p className="pc-legal__date">Last updated 25 November 2026</p>
+          <p className="pc-legal__date">Last updated 22 December 2026</p>
 
           <h2>What stays on your computer</h2>
           <p>
@@ -81,7 +81,7 @@ export default function LegalPage() {
           <h2>Contact</h2>
           <p>
             Email <a href="mailto:hello@packetcheck.net">hello@packetcheck.net</a>. PacketCheck is made by
-            Ivan Veremchuk in Toronto, Canada. We answer by email only and will never call you.
+            Ivan Veremchuk in Ontario, Canada. We answer by email only and will never call you.
           </p>
         </article>
       </main>
