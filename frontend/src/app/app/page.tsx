@@ -59,7 +59,7 @@ export default function AppPage() {
   const limit = plan === "pro" ? PRO_MONTHLY : FREE_MONTHLY;
   const [usage, setUsage] = useState<{ monthly_left: number; credits: number } | null>(null);
   const monthlyLeft = usage?.monthly_left ?? Math.max(limit - used, 0);
-  const credits = usage?.credits ?? Number(meta.credits ?? 0);
+  const credits = usage?.credits ?? Math.max(Number(meta.credits ?? 0) - Number(meta.credits_used ?? 0), 0);
 
   // ---- remote-access scan
   const [report, setReport] = useState("");
@@ -151,6 +151,7 @@ export default function AppPage() {
   const [results, setResults] = useState<AnalysisResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [logNotice, setLogNotice] = useState<string | null>(null);
 
   const readFile = async (event: React.ChangeEvent<HTMLInputElement>, set: (t: string) => void) => {
     const file = event.target.files?.[0];
@@ -158,12 +159,15 @@ export default function AppPage() {
   };
 
   const handleAnalyze = async () => {
+    // The page can outlive the sign-in (another tab, an ended session): never send a log then.
+    if (!isSignedIn) return;
     if (!logText.trim()) {
       setErrorMessage("Paste log text or upload a .txt file first.");
       return;
     }
     setLoading(true);
     setErrorMessage(null);
+    setLogNotice(null);
     setResults([]);
     try {
       posthog.capture("analysis_started");
@@ -179,6 +183,8 @@ export default function AppPage() {
       if (!response.ok) throw new Error(await readError(response, "Failed to analyze logs."));
       const data = (await response.json()) as AnalysisResult[];
       setResults(data);
+      if (data.length === 0) setLogNotice("No public internet addresses found in this log. You were not charged.");
+      else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. You were not charged. Try again later.");
       posthog.capture("analysis_completed", { result_count: data.length });
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Unexpected error");
@@ -358,14 +364,25 @@ export default function AppPage() {
                 placeholder="Paste your server log here."
               />
               <div className="pc-app__actions">
-                <button type="button" className="pc-btn" onClick={handleAnalyze} disabled={loading}>
-                  {loading ? "Checking addresses…" : "Check the IPs in this log"}
-                </button>
-                <span className="pc-app__hint">Every public IP is looked up on AbuseIPDB. Uses 1 check, even if a lookup fails.</span>
+                {isLoaded && !isSignedIn ? (
+                  <Link href={`/sign-in?redirect_url=${encodeURIComponent("/app?tab=logs")}`} className="pc-btn">
+                    Sign in to check this log
+                  </Link>
+                ) : (
+                  <button type="button" className="pc-btn" onClick={handleAnalyze} disabled={loading || !isSignedIn}>
+                    {loading ? "Checking addresses…" : "Check the IPs in this log"}
+                  </button>
+                )}
+                <span className="pc-app__hint">
+                  {isLoaded && !isSignedIn
+                    ? "You are signed out, so this log cannot be sent. Copy it first: the page clears when you sign in."
+                    : "Every public IP is looked up on AbuseIPDB. Uses 1 check. If it fails, you are not charged."}
+                </span>
               </div>
               {errorMessage ? <p className="pc-app__error" role="alert">{errorMessage}</p> : null}
             </section>
             <section className="pc-app__out" aria-label="Results">
+              {logNotice ? <p className="pc-app__notice" role="status">{logNotice}</p> : null}
               {results.length === 0 ? (
                 <p className="pc-app__hint">Addresses with an abuse score over 50 get an AI explanation.</p>
               ) : (
