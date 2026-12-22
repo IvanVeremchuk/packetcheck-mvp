@@ -140,7 +140,18 @@ def _chat(messages: list[dict], max_tokens: int, effort: str = "low", json_mode:
     raise AIError(last_error)
 
 
-def explain_ip_activity(ip: str, log_lines: list[str]) -> str:
+def reputation_text(risk_score: int, reports: int | None) -> str:
+    """The AbuseIPDB result in words. A score of 0 can still have reports behind it, so both are named."""
+    if reports is None:
+        count = "report count unknown"
+    elif reports == 0:
+        count = "no reports in the last 90 days"
+    else:
+        count = f"{reports} report{'' if reports == 1 else 's'} in the last 90 days"
+    return f"abuse score {risk_score} of 100, {count}"
+
+
+def explain_ip_activity(ip: str, log_lines: list[str], risk_score: int, reports: int | None) -> str:
     """
     Ask OpenRouter to explain why an IP is suspicious and what to do next.
     """
@@ -160,6 +171,7 @@ def explain_ip_activity(ip: str, log_lines: list[str]) -> str:
                     "Given the suspicious IP and log context, explain why it may be attacking "
                     "a server and what the operator should do next.\n\n"
                     f"IP: {ip}\n"
+                    f"AbuseIPDB: {reputation_text(risk_score, reports)}\n"
                     f"Log context:\n{context_text}"
                 ),
             },
@@ -198,9 +210,13 @@ How to work:
   it and say why. Never drop it silently.
 - Group lines that belong together into one item (the same program seen as a connection,
   a listener and a startup entry is one item, with the startup entry as part of the fix).
-- Reputation: an abuse score of 0 means "no reports", not "safe" and not "suspicious".
+- Reputation: each address comes with an abuse score (0 to 100) and its number of reports in the
+  last 90 days. Say "no reports" only when the report count is given as "no reports". A low score,
+  even 0, can still have reports: then give the score and the count, and never say that nothing was
+  reported. No reports does not mean "safe" either.
   Never call an address risky because of its score unless the score is 25 or more; judge it
-  by the program and port instead. Private and reserved addresses are not looked up.
+  by the program and port instead. Private and reserved addresses are not looked up,
+  and an address missing from the list was not checked: never say that it has no reports.
 - Say plainly what is normal (browsers on 443, Windows on 135/445/5040, Apple and
   Microsoft services) so the user can relax, but only when there is room.
 - Never invent processes, IPs, paths or files that are not in the report.
@@ -240,7 +256,7 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
         for f in local_findings
     ) or "- none"
     rep_text = "\n".join(
-        f"- {r['ip']}: abuse score {r['risk_score']}, {r.get('country') or '??'}, {r.get('owner') or 'unknown owner'}"
+        f"- {r['ip']}: {reputation_text(r['risk_score'], r.get('reports'))}, {r.get('country') or '??'}, {r.get('owner') or 'unknown owner'}"
         for r in ip_reputation
     ) or "- not checked"
 

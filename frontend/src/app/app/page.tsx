@@ -7,6 +7,7 @@ import { useAuth, useUser, UserButton } from "@clerk/nextjs";
 import posthog from "posthog-js";
 import "../landing.css";
 import { analyze, condenseForAI } from "@/lib/scan/analyze";
+import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
 import { Footer, Mark } from "@/components/landing/Chrome";
@@ -15,6 +16,7 @@ import { REPORT_KEY } from "@/components/landing/PasteChecker";
 type AnalysisResult = {
   ip: string;
   risk_score: number;
+  reports?: number | null;
   country: string;
   ai_explanation?: string | null;
   error?: string;
@@ -26,7 +28,7 @@ type Opinion = {
   summary: string;
   items: Array<{ title: string; severity: "high" | "medium" | "low" | "ok"; explanation: string; action: string }>;
   next_steps: string[];
-  ip_reputation: Array<{ ip: string; risk_score: number; country: string; owner: string }>;
+  ip_reputation: Array<{ ip: string; risk_score: number; reports?: number | null; country: string; owner: string }>;
   usage?: { plan: string; monthly_left: number; credits: number };
 };
 
@@ -182,6 +184,9 @@ export default function AppPage() {
       });
       if (!response.ok) throw new Error(await readError(response, "Failed to analyze logs."));
       const data = (await response.json()) as AnalysisResult[];
+      // Sent only when a check was charged, so the "checks left" line is right without a reload.
+      const left = response.headers.get("X-Usage");
+      if (left) setUsage(JSON.parse(left));
       setResults(data);
       if (data.length === 0) setLogNotice("No public internet addresses found in this log. You were not charged.");
       else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. You were not charged. Try again later.");
@@ -326,7 +331,10 @@ export default function AppPage() {
                         {opinion.ip_reputation.map((r) => (
                           <tr key={r.ip}>
                             <td><code>{r.ip}</code></td>
-                            <td className={r.risk_score >= 50 ? "is-bad" : undefined}>{r.risk_score}</td>
+                            <td className={r.risk_score >= 50 ? "is-bad" : undefined}>
+                              {r.risk_score}
+                              {reportCount(r.reports) ? ` (${reportCount(r.reports)})` : ""}
+                            </td>
                             <td>{r.country || "?"}</td>
                             <td>{r.owner || "unknown"}</td>
                           </tr>
@@ -393,8 +401,10 @@ export default function AppPage() {
                       <tr key={item.ip}>
                         <td><code>{item.ip}</code></td>
                         <td>{item.country}</td>
-                        <td className={item.risk_score >= 50 ? "is-bad" : undefined}>{item.risk_score}</td>
-                        <td style={{ whiteSpace: "pre-wrap" }}>{item.error || item.ai_explanation || "Nothing reported."}</td>
+                        <td className={item.risk_score >= 50 ? "is-bad" : undefined}>{item.error ? "?" : item.risk_score}</td>
+                        <td style={{ whiteSpace: "pre-wrap" }}>
+                          {item.error || [scoreMeaning(item.risk_score, item.reports), item.ai_explanation].filter(Boolean).join("\n\n")}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

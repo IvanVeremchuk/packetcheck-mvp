@@ -1,8 +1,9 @@
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from utils import extract_ips, check_ip_abuse, explain_ip_activity, explain_scan
+import json
 import os
 import jwt
 import requests
@@ -32,6 +33,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["X-Usage"],
 )
 
 
@@ -212,7 +214,7 @@ class LogText(BaseModel):
 
 
 @app.post("/analyze")
-def analyze_log(log: LogText, user_id: str = Depends(verify_clerk_token)):
+def analyze_log(log: LogText, response: Response, user_id: str = Depends(verify_clerk_token)):
     """
     Analyze log text to extract IP addresses and check them against AbuseIPDB.
 
@@ -223,7 +225,9 @@ def analyze_log(log: LogText, user_id: str = Depends(verify_clerk_token)):
         log: Request body containing log_text field
         
     Returns:
-        List of IP analysis results with ip, risk_score, and country
+        List of IP analysis results with ip, risk_score, reports (in the last 90
+        days, None when unknown) and country. When a check was charged, the
+        X-Usage header holds what is left, as JSON.
     """
     reserved = reserve_usage(user_id)
 
@@ -249,21 +253,23 @@ def analyze_log(log: LogText, user_id: str = Depends(verify_clerk_token)):
             abuse_data = check_ip_abuse(ip)
             
             # Extract data from API response
-            if abuse_data.get("data"):
-                data = abuse_data["data"]
-                risk_score = data.get("abuseConfidenceScore", 0)
+            data = abuse_data.get("data") or {}
+            risk_score = data.get("abuseConfidenceScore")
+            if risk_score is not None:
+                reports = data.get("totalReports")
                 ai_explanation = None
 
                 if risk_score > 50:
                     matching_lines = [line for line in log_lines if ip in line]
                     try:
-                        ai_explanation = explain_ip_activity(ip, matching_lines)
+                        ai_explanation = explain_ip_activity(ip, matching_lines, risk_score, reports)
                     except Exception as ai_error:
                         ai_explanation = f"AI explanation unavailable: {str(ai_error)}"
 
                 results.append({
                     "ip": ip,
                     "risk_score": risk_score,
+                    "reports": reports,
                     "country": data.get("countryCode", "Unknown"),
                     "ai_explanation": ai_explanation
                 })
@@ -288,7 +294,7 @@ def analyze_log(log: LogText, user_id: str = Depends(verify_clerk_token)):
             })
 
     if any("error" not in row for row in results):
-        commit_usage(user_id, reserved)
+        response.headers["X-Usage"] = json.dumps(commit_usage(user_id, reserved))
     return results
 
 
@@ -328,9 +334,12 @@ def scan_report(req: ScanRequest, user_id: str = Depends(verify_clerk_token)):
         for ip in extract_ips(report)[:MAX_IP_LOOKUPS]:
             try:
                 data = check_ip_abuse(ip).get("data") or {}
+                if data.get("abuseConfidenceScore") is None:
+                    continue  # not checked, which is not the same as a score of 0
                 ip_reputation.append({
                     "ip": ip,
-                    "risk_score": data.get("abuseConfidenceScore", 0),
+                    "risk_score": data["abuseConfidenceScore"],
+                    "reports": data.get("totalReports"),
                     "country": data.get("countryCode") or "",
                     "owner": data.get("isp") or data.get("domain") or "",
                 })

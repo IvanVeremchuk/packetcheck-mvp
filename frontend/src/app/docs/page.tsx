@@ -125,7 +125,7 @@ export default function DocsPage() {
               <pre><code>{`{
   "log_text": "Feb 03 10:12:01 server sshd[1234]: Failed password for root from 192.0.2.1"
 }`}</code></pre>
-              <p>Returns each public IP with its country, AbuseIPDB score and an AI explanation when the score is over 50.</p>
+              <p>Returns each public IP with its country, AbuseIPDB score, number of reports in the last 90 days and an AI explanation when the score is over 50. When a check was charged, the <code>X-Usage</code> header holds what is left.</p>
             </div>
           </div>
         </section>

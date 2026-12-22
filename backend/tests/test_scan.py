@@ -48,7 +48,7 @@ def account(monkeypatch):
     monkeypatch.setattr(main, "_update_clerk_user_metadata", lambda uid, md: store.update(md) or True)
     monkeypatch.setattr(
         main, "check_ip_abuse",
-        lambda ip: {"data": {"abuseConfidenceScore": 90, "countryCode": "NL", "isp": "Example Host"}},
+        lambda ip: {"data": {"abuseConfidenceScore": 90, "countryCode": "NL", "isp": "Example Host", "totalReports": 12}},
     )
     monkeypatch.setattr(utils, "OPENROUTER_API_KEY", "test")
     main.app.dependency_overrides[main.verify_clerk_token] = lambda: "user_1"
@@ -121,7 +121,7 @@ def test_ip_reputation_is_returned(account, client):
     with patch("utils.requests.post", return_value=ai_response(GOOD_ANSWER)):
         body = scan(client).json()
     assert body["ip_reputation"] == [
-        {"ip": "45.137.21.9", "risk_score": 90, "country": "NL", "owner": "Example Host"}
+        {"ip": "45.137.21.9", "risk_score": 90, "reports": 12, "country": "NL", "owner": "Example Host"}
     ]
 
 
