@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CHARGE_RULE } from "@/lib/checks";
+import { CHARGE_RULE, MAX_ADDRESSES, MAX_EXPLANATIONS } from "@/lib/checks";
 
 const QA: Array<{ q: string; a: string }> = [
   {
@@ -38,7 +38,7 @@ const QA: Array<{ q: string; a: string }> = [
   },
   {
     q: "Can I check a server log too?",
-    a: "Yes, with a free account. In the app, open Server log IPs and paste an SSH, firewall or web server log. Every public address in it is looked up on AbuseIPDB, and an address with an abuse score over 50 gets an AI explanation. Each log uses 1 AI check: 3 a month are free, then $3 for 10 more or $5 a month for 150.",
+    a: `Yes, with a free account. In the app, open Server log IPs and paste an SSH, firewall or web server log. The first ${MAX_ADDRESSES} public IPv4 addresses in it are looked up on AbuseIPDB, and the ${MAX_EXPLANATIONS} highest abuse scores over 50 get an AI explanation. Each log uses 1 AI check: 3 a month are free, then $3 for 10 more or $5 a month for 150.`,
   },
   {
     q: "Something is red. What now?",

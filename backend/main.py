@@ -21,7 +21,10 @@ app = FastAPI()
 FREE_TIER_LIMIT = int(os.getenv("FREE_MONTHLY_CHECKS", "3"))
 PRO_MONTHLY_LIMIT = int(os.getenv("PRO_MONTHLY_CHECKS", "150"))
 MAX_SCAN_CHARS = 60_000
-MAX_IP_LOOKUPS = 12
+MAX_IP_LOOKUPS = 12  # addresses per check, log or scan
+# AI explanations per log check. Each one takes a model call the visitor waits for, one after another,
+# and explanations of several bad addresses in one log read much the same.
+MAX_IP_EXPLANATIONS = 3
 
 # Add CORS middleware with explicit allowed frontend origins
 app.add_middleware(
@@ -35,7 +38,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["X-Usage"],
+    expose_headers=["X-Usage", "X-Addresses"],
 )
 
 
@@ -257,7 +260,8 @@ def analyze_log(log: LogText, response: Response, user_id: str = Depends(verify_
     Returns:
         List of IP analysis results with ip, risk_score, reports (in the last 90
         days, None when unknown) and country. When a check was charged, the
-        X-Usage header holds what is left, as JSON.
+        X-Usage header holds what is left, as JSON. The X-Addresses header holds
+        how many public IPv4 addresses the log has and how many were checked.
     """
     with one_check_at_a_time(user_id):
         return _run_log_check(log.log_text, response, user_id)
@@ -274,7 +278,9 @@ def _run_log_check(log_text: str, response: Response, user_id: str) -> list[dict
         )
     
     # Extract IPs from log text
-    ips = extract_ips(log_text)
+    found = extract_ips(log_text)
+    ips = found[:MAX_IP_LOOKUPS]
+    response.headers["X-Addresses"] = json.dumps({"found": len(found), "checked": len(ips)})
     
     if not ips:
         return []
@@ -291,22 +297,12 @@ def _run_log_check(log_text: str, response: Response, user_id: str) -> list[dict
             data = abuse_data.get("data") or {}
             risk_score = data.get("abuseConfidenceScore")
             if risk_score is not None:
-                reports = data.get("totalReports")
-                ai_explanation = None
-
-                if risk_score > 50:
-                    matching_lines = [line for line in log_lines if ip in line]
-                    try:
-                        ai_explanation = explain_ip_activity(ip, matching_lines, risk_score, reports)
-                    except Exception as ai_error:
-                        ai_explanation = f"AI explanation unavailable: {str(ai_error)}"
-
                 results.append({
                     "ip": ip,
                     "risk_score": risk_score,
-                    "reports": reports,
+                    "reports": data.get("totalReports"),
                     "country": data.get("countryCode", "Unknown"),
-                    "ai_explanation": ai_explanation
+                    "ai_explanation": None
                 })
             else:
                 # Say so: a score of 0 alone would read as "nothing reported"
@@ -327,6 +323,19 @@ def _run_log_check(log_text: str, response: Response, user_id: str) -> list[dict
                 "ai_explanation": None,
                 "error": f"Failed to check IP: {str(e)}"
             })
+
+    # Highest scores first, so the explanations go to the worst addresses
+    bad = sorted((row for row in results if row["risk_score"] > 50), key=lambda row: -row["risk_score"])
+    for row in bad[:MAX_IP_EXPLANATIONS]:
+        matching_lines = [line for line in log_lines if row["ip"] in line]
+        try:
+            row["ai_explanation"] = explain_ip_activity(
+                row["ip"], matching_lines, row["risk_score"], row["reports"]
+            )
+        except Exception as ai_error:
+            row["ai_explanation"] = f"AI explanation unavailable: {str(ai_error)}"
+    for row in bad[MAX_IP_EXPLANATIONS:]:
+        row["ai_explanation"] = f"No AI explanation: only the {MAX_IP_EXPLANATIONS} highest scores in a log get one."
 
     if any("error" not in row for row in results):
         response.headers["X-Usage"] = json.dumps(commit_usage(user_id, reserved))

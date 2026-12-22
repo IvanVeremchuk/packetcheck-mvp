@@ -7,7 +7,7 @@ import { useAuth, useUser, UserButton } from "@clerk/nextjs";
 import posthog from "posthog-js";
 import "../landing.css";
 import { analyze, condenseForAI } from "@/lib/scan/analyze";
-import { CHARGE_RULE } from "@/lib/checks";
+import { addressSummary, CHARGE_RULE, MAX_ADDRESSES, MAX_EXPLANATIONS, type AddressCount } from "@/lib/checks";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
@@ -155,6 +155,7 @@ export default function AppPage() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [logNotice, setLogNotice] = useState<string | null>(null);
+  const [addresses, setAddresses] = useState<AddressCount | null>(null);
 
   const readFile = async (event: React.ChangeEvent<HTMLInputElement>, set: (t: string) => void) => {
     const file = event.target.files?.[0];
@@ -171,6 +172,7 @@ export default function AppPage() {
     setLoading(true);
     setErrorMessage(null);
     setLogNotice(null);
+    setAddresses(null);
     setResults([]);
     try {
       posthog.capture("analysis_started");
@@ -188,6 +190,8 @@ export default function AppPage() {
       // Sent only when a check was charged, so the "checks left" line is right without a reload.
       const left = response.headers.get("X-Usage");
       if (left) setUsage(JSON.parse(left));
+      const count = response.headers.get("X-Addresses");
+      if (count) setAddresses(JSON.parse(count));
       setResults(data);
       if (data.length === 0) setLogNotice("No public internet addresses found in this log. You were not charged.");
       else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. You were not charged. Try again later.");
@@ -326,7 +330,7 @@ export default function AppPage() {
                   ) : null}
                   {opinion.ip_reputation.length > 0 ? (
                     <table className="pc-ip">
-                      <caption>Internet addresses checked on AbuseIPDB</caption>
+                      <caption>Internet addresses checked on AbuseIPDB (at most {MAX_ADDRESSES} per report)</caption>
                       <thead><tr><th>Address</th><th>Abuse score</th><th>Country</th><th>Owner</th></tr></thead>
                       <tbody>
                         {opinion.ip_reputation.map((r) => (
@@ -385,15 +389,20 @@ export default function AppPage() {
                 <span className="pc-app__hint">
                   {isLoaded && !isSignedIn
                     ? "You are signed out, so this log cannot be sent. Copy it first: the page clears when you sign in."
-                    : `Every public IP is looked up on AbuseIPDB. Uses 1 check. ${CHARGE_RULE}`}
+                    : `The first ${MAX_ADDRESSES} public IPv4 addresses in the log are looked up on AbuseIPDB. Uses 1 check. ${CHARGE_RULE}`}
                 </span>
               </div>
               {errorMessage ? <p className="pc-app__error" role="alert">{errorMessage}</p> : null}
             </section>
             <section className="pc-app__out" aria-label="Results">
               {logNotice ? <p className="pc-app__notice" role="status">{logNotice}</p> : null}
+              {results.length > 0 && addresses ? (
+                <p className={addresses.found > addresses.checked ? "pc-app__partial" : "pc-app__hint"} role="status">
+                  {addressSummary(addresses)}
+                </p>
+              ) : null}
               {results.length === 0 ? (
-                <p className="pc-app__hint">Addresses with an abuse score over 50 get an AI explanation.</p>
+                <p className="pc-app__hint">The {MAX_EXPLANATIONS} highest abuse scores over 50 get an AI explanation.</p>
               ) : (
                 <table className="pc-ip" data-ui>
                   <thead><tr><th>Address</th><th>Country</th><th>Abuse score</th><th>What it means</th></tr></thead>

@@ -34,5 +34,8 @@ instance). With more, each would allow one check, and checks sent at once could 
 would need a lock they all share, such as Redis.
 
 Endpoints:
-- `POST /analyze`: IP reputation for a server log. Charges one check only when at least one lookup succeeded.
+- `POST /analyze`: IP reputation for a server log. Looks up the first 12 public IPv4 addresses
+  (`MAX_IP_LOOKUPS`) and explains the 3 highest scores over 50 with AI (`MAX_IP_EXPLANATIONS`), both in
+  `main.py`; the site repeats these numbers from `frontend/src/lib/checks.ts`. Charges one check only when at
+  least one lookup succeeded.
 - `POST /scan`: AI second opinion on a remote-access scan report. Body: `report_text`, `local_findings`, `local_verdict`. Charges one check only on success.

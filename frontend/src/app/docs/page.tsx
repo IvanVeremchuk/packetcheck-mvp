@@ -2,7 +2,7 @@ import Link from "next/link";
 import "../landing.css";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
 import { SCANNERS } from "@/lib/scan/scanners";
-import { CHARGE_RULE } from "@/lib/checks";
+import { CHARGE_RULE, MAX_ADDRESSES, MAX_EXPLANATIONS } from "@/lib/checks";
 import { pageMeta } from "@/lib/meta";
 
 export const metadata = pageMeta({
@@ -122,11 +122,11 @@ export default function DocsPage() {
             </div>
             <div>
               <strong><code>POST {API}/analyze</code></strong>
-              <p>IP reputation for a server log (SSH, firewall, web server). Not charged if it finds no public addresses or every lookup fails.</p>
+              <p>IP reputation for the first {MAX_ADDRESSES} public IPv4 addresses in a server log (SSH, firewall, web server). Not charged if it finds no public addresses or every lookup fails.</p>
               <pre><code>{`{
   "log_text": "Feb 03 10:12:01 server sshd[1234]: Failed password for root from 192.0.2.1"
 }`}</code></pre>
-              <p>Returns each public IP with its country, AbuseIPDB score, number of reports in the last 90 days and an AI explanation when the score is over 50. When a check was charged, the <code>X-Usage</code> header holds what is left.</p>
+              <p>Returns each checked address with its country, AbuseIPDB score and number of reports in the last 90 days, and an AI explanation for the {MAX_EXPLANATIONS} highest scores over 50. The <code>X-Addresses</code> header says how many addresses were found and checked. When a check was charged, the <code>X-Usage</code> header holds what is left.</p>
             </div>
           </div>
         </section>
