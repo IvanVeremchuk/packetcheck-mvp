@@ -2,7 +2,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
-from utils import extract_ips, check_ip_abuse, explain_ip_activity, explain_scan
+from utils import extract_ips, count_ipv6, coverage_text, check_ip_abuse, explain_ip_activity, explain_scan
 import json
 import os
 import jwt
@@ -353,6 +353,7 @@ class ScanRequest(BaseModel):
     report_text: str
     local_findings: list[LocalFinding] = []
     local_verdict: str = ""
+    report_cut: bool = False  # the sender already left out the end of a long report
 
 
 @app.post("/scan")
@@ -368,19 +369,21 @@ def scan_report(req: ScanRequest, user_id: str = Depends(verify_clerk_token)):
     report = req.report_text.strip()
     if not report:
         raise HTTPException(status_code=400, detail="The report is empty.")
-    if len(report) > MAX_SCAN_CHARS:
-        report = report[:MAX_SCAN_CHARS]
+    report_cut = req.report_cut or len(report) > MAX_SCAN_CHARS
+    report = report[:MAX_SCAN_CHARS]
 
     with one_check_at_a_time(user_id):
-        return _run_scan(report, req.local_findings, user_id)
+        return _run_scan(report, req.local_findings, user_id, report_cut)
 
 
-def _run_scan(report: str, local_findings: list[LocalFinding], user_id: str) -> dict:
+def _run_scan(report: str, local_findings: list[LocalFinding], user_id: str, report_cut: bool = False) -> dict:
     reserved = reserve_usage(user_id)
 
     ip_reputation = []
+    addresses = extract_ips(report)
+    to_check = addresses[:MAX_IP_LOOKUPS]
     if os.getenv("ABUSE_IP_KEY"):
-        for ip in extract_ips(report)[:MAX_IP_LOOKUPS]:
+        for ip in to_check:
             try:
                 data = check_ip_abuse(ip).get("data") or {}
                 if data.get("abuseConfidenceScore") is None:
@@ -395,17 +398,32 @@ def _run_scan(report: str, local_findings: list[LocalFinding], user_id: str) -> 
             except Exception:
                 continue
 
+    # What was not looked up is said to the visitor, so an address without a score never looks clean.
+    lookups = {
+        "found": len(addresses),
+        "checked": len(ip_reputation),
+        "failed": len(to_check) - len(ip_reputation),
+        "ipv6": count_ipv6(report),
+    }
+
     try:
         opinion = explain_scan(
             report,
             [f.model_dump() for f in local_findings[:25]],
             ip_reputation,
+            coverage_text(lookups, report_cut),
         )
     except Exception as error:
         raise HTTPException(status_code=502, detail=f"AI check failed, you were not charged: {error}")
 
     usage = commit_usage(user_id, reserved)
-    return {**opinion, "ip_reputation": ip_reputation, "usage": usage}
+    return {
+        **opinion,
+        "ip_reputation": ip_reputation,
+        "lookups": lookups,
+        "report_cut": report_cut,
+        "usage": usage,
+    }
 
 
 @app.get("/")

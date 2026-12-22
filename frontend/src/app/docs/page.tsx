@@ -111,14 +111,14 @@ export default function DocsPage() {
           <div className="pc-docs__api">
             <div>
               <strong><code>POST {API}/scan</code></strong>
-              <p>AI second opinion on a scan report. Send the report and, optionally, the rule findings.</p>
+              <p>AI second opinion on a scan report. Send the report and, optionally, the rule findings. The first {MAX_ADDRESSES} public IPv4 addresses in it are looked up. {IPV4_ONLY}</p>
               <pre><code>{`{
   "report_text": "#PACKETCHECK v1 os=windows ...",
   "local_findings": [
     { "severity": "high", "title": "...", "evidence": ["..."] }
   ]
 }`}</code></pre>
-              <p>Returns <code>verdict</code>, <code>headline</code>, <code>summary</code>, <code>items</code>, <code>next_steps</code>, <code>ip_reputation</code> and the remaining <code>usage</code>.</p>
+              <p>Returns <code>verdict</code>, <code>headline</code>, <code>summary</code>, <code>items</code>, <code>next_steps</code>, <code>ip_reputation</code>, <code>lookups</code> (how many public addresses were found, checked, failed or are IPv6), <code>report_cut</code> (the report was too long and only its first part was read) and the remaining <code>usage</code>.</p>
             </div>
             <div>
               <strong><code>POST {API}/analyze</code></strong>

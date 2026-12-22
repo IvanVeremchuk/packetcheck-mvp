@@ -38,4 +38,7 @@ Endpoints:
   (`MAX_IP_LOOKUPS`) and explains the 3 highest scores over 50 with AI (`MAX_IP_EXPLANATIONS`), both in
   `main.py`; the site repeats these numbers from `frontend/src/lib/checks.ts`. Charges one check only when at
   least one lookup succeeded.
-- `POST /scan`: AI second opinion on a remote-access scan report. Body: `report_text`, `local_findings`, `local_verdict`. Charges one check only on success.
+- `POST /scan`: AI second opinion on a remote-access scan report. Body: `report_text`, `local_findings`,
+  `local_verdict`, `report_cut` (true when the sender left out the end of a long report). Looks up the first 12
+  public IPv4 addresses. `lookups` in the answer says how many were found, checked and failed, and how many
+  public IPv6 addresses were not looked up. Charges one check only on success.

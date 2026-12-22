@@ -706,9 +706,15 @@ export function analyze(input: string): ScanResult {
 }
 
 // The lines worth sending for the AI second opinion: drops loopback chatter so
-// the request stays small (and cheap).
-export function condenseForAI(text: string, maxChars = 24000): string {
+// the request stays small (and cheap). A report that is still too long is cut at the end of a
+// line, and the page says how much was read.
+export type Condensed = { text: string; readLines: number; totalLines: number; cut: boolean };
+
+export function condenseForAI(text: string, maxChars = 24000): Condensed {
   const keep: string[] = [];
+  let length = 0;
+  let totalLines = 0;
+  let cut = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (!line) continue;
@@ -719,10 +725,18 @@ export function condenseForAI(text: string, maxChars = 24000): string {
     } else if (/(127\.0\.0\.1|\[::1\]|::1)[:.]\d+\s+(127\.0\.0\.1|\[::1\]|::1)/.test(line)) {
       continue;
     }
+    totalLines += 1;
+    const newLength = length + line.length + (keep.length ? 1 : 0);
+    if (cut || newLength > maxChars) {
+      // A first line that is too long by itself: send its beginning rather than nothing.
+      if (totalLines === 1) return { text: line.slice(0, maxChars), readLines: 0, totalLines, cut: true };
+      cut = true;
+      continue;
+    }
     keep.push(line);
-    if (keep.join("\n").length > maxChars) break;
+    length = newLength;
   }
-  return keep.join("\n").slice(0, maxChars);
+  return { text: keep.join("\n"), readLines: keep.length, totalLines, cut };
 }
 
 export const SAMPLE_WINDOWS_NETSTAT = `Active Connections

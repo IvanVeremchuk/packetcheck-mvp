@@ -35,6 +35,52 @@ def extract_ips(text: str) -> list[str]:
     return list(seen)
 
 
+PUBLIC_IPV6 = ipaddress.ip_network("2000::/3")
+
+
+def count_ipv6(text: str) -> int:
+    """
+    How many different public IPv6 addresses a report holds. They are not looked up, so the
+    visitor is told how many there were.
+
+    netstat on Linux glues the port to the address (2607:f8b0::1:443), and netstat on a Mac can
+    cut a long address short; both are only expected on lines that start with tcp or udp.
+    """
+    seen = set()
+    for line in text.splitlines():
+        netstat = re.match(r"\s*(tcp|udp)", line, re.IGNORECASE)
+        for match in re.finditer(r"(?<![\w:.])[0-9a-fA-F]{1,4}:[0-9a-fA-F:]+", line):
+            candidate, before, after = match.group(), line[:match.start()], line[match.end():]
+            if netstat and not before.endswith("[") and not after.startswith("."):
+                candidate = candidate.rsplit(":", 1)[0]
+            try:
+                ip = ipaddress.IPv6Address(candidate)
+            except ValueError:
+                if netstat and after.startswith(".") and candidate[0] in "23" and candidate.count(":") > 1:
+                    seen.add(candidate.lower())  # cut short by netstat, still an address we did not check
+                continue
+            if ip in PUBLIC_IPV6 and ip.is_global:
+                seen.add(ip)
+    return len(seen)
+
+
+def coverage_text(lookups: dict, report_cut: bool) -> str:
+    """What the check did not cover, for the model. Empty when nothing was missed."""
+    missed = lookups["found"] - lookups["checked"]
+    notes = []
+    if report_cut:
+        notes.append(
+            "The report was too long, so you see only its first part. Say nothing about the rest, and do not "
+            "say that the whole report or the whole computer is fine."
+        )
+    if missed or lookups["ipv6"]:
+        notes.append(
+            f"{missed} public IPv4 and {lookups['ipv6']} public IPv6 addresses in the report were not checked. "
+            "Do not call them safe or unreported."
+        )
+    return " ".join(notes)
+
+
 def check_ip_abuse(ip: str) -> dict:
     """
     Check IP address against AbuseIPDB API v2.
@@ -262,7 +308,7 @@ List up to 10 items, most serious first. Include an "ok" item only when fewer th
 problems were found, and at most one."""
 
 
-def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[dict]) -> dict:
+def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[dict], coverage: str = "") -> dict:
     """
     Ask the model for a plain-language verdict on a remote-access scan.
     Returns the parsed JSON object described in SCAN_SYSTEM_PROMPT.
@@ -275,6 +321,7 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
         f"- {r['ip']}: {reputation_text(r['risk_score'], r.get('reports'))}, {r.get('country') or '??'}, {r.get('owner') or 'unknown owner'}"
         for r in ip_reputation
     ) or "- not checked"
+    coverage_part = f"Not covered by this check:\n{coverage}\n\n" if coverage else ""
 
     parsed, model, usage = _chat(
         [
@@ -284,6 +331,7 @@ def explain_scan(report: str, local_findings: list[dict], ip_reputation: list[di
                 "content": (
                     f"Rule-based findings:\n{findings_text}\n\n"
                     f"IP reputation:\n{rep_text}\n\n"
+                    f"{coverage_part}"
                     f"Report:\n{report}"
                 ),
             },

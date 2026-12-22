@@ -6,8 +6,11 @@ import { useSearchParams } from "next/navigation";
 import { useAuth, useUser, UserButton } from "@clerk/nextjs";
 import posthog from "posthog-js";
 import "../landing.css";
-import { analyze, condenseForAI } from "@/lib/scan/analyze";
-import { addressSummary, CHARGE_RULE, IPV4_ONLY, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES, type AddressCount } from "@/lib/checks";
+import { analyze, condenseForAI, type Condensed } from "@/lib/scan/analyze";
+import {
+  addressSummary, CHARGE_RULE, cutSummary, IPV4_ONLY, lookupSummary, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES,
+  type AddressCount, type Lookups,
+} from "@/lib/checks";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
@@ -30,6 +33,7 @@ type Opinion = {
   items: Array<{ title: string; severity: "high" | "medium" | "low" | "ok"; explanation: string; action: string }>;
   next_steps: string[];
   ip_reputation: Array<{ ip: string; risk_score: number; reports?: number | null; country: string; owner: string }>;
+  lookups?: Lookups;
   usage?: { plan: string; monthly_left: number; credits: number };
 };
 
@@ -68,6 +72,8 @@ export default function AppPage() {
   const [report, setReport] = useState("");
   const local = useMemo(() => analyze(report), [report]);
   const [opinion, setOpinion] = useState<Opinion | null>(null);
+  // What was sent for the opinion on screen; the text in the box can change afterwards.
+  const [sent, setSent] = useState<Condensed | null>(null);
   const [asking, setAsking] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
 
@@ -109,12 +115,14 @@ export default function AppPage() {
     setOpinion(null);
     try {
       posthog.capture("scan_ai_started", { local_verdict: local.verdict, findings: local.findings.length });
+      const condensed = condenseForAI(report);
       const token = await getToken();
       const response = await fetch(`${API_BASE_URL}/scan`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
-          report_text: condenseForAI(report),
+          report_text: condensed.text,
+          report_cut: condensed.cut,
           local_verdict: local.verdict,
           local_findings: local.findings.map((f) => ({
             severity: f.severity,
@@ -126,6 +134,7 @@ export default function AppPage() {
       });
       if (!response.ok) throw new Error(await readError(response, "The AI check failed."));
       const data = (await response.json()) as Opinion;
+      setSent(condensed);
       setOpinion(data);
       if (data.usage) setUsage(data.usage);
       posthog.capture("scan_ai_completed", { verdict: data.verdict });
@@ -204,6 +213,7 @@ export default function AppPage() {
     }
   };
 
+  const lookups = opinion?.lookups ? lookupSummary(opinion.lookups, Boolean(sent?.cut)) : null;
   const outOfChecks = monthlyLeft <= 0 && credits <= 0;
 
   const [portalBusy, setPortalBusy] = useState(false);
@@ -307,6 +317,10 @@ export default function AppPage() {
                     <strong>{opinion.headline || "AI second opinion"}</strong>
                     <p>{opinion.summary}</p>
                   </div>
+                  {sent?.cut ? <p className="pc-app__partial" style={{ margin: 0 }}>{cutSummary(sent)}</p> : null}
+                  {lookups ? (
+                    <p className={lookups.complete ? "pc-app__hint" : "pc-app__partial"} style={{ margin: 0 }}>{lookups.text}</p>
+                  ) : null}
                   <ul className="pc-result__list" style={{ maxHeight: "none" }}>
                     {opinion.items.map((item) => (
                       <li key={item.title} className="pc-finding" style={{ padding: "12px 14px" }}>
