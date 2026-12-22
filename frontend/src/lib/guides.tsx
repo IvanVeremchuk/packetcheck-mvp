@@ -34,7 +34,7 @@ const CORE: Guide[] = [
     short: "The first hour after a remote-access scam",
     description:
       "Let a caller or a pop-up into your computer? What to do in the first hour, in order: disconnect, call your bank, change passwords, remove the remote-control app, check what was left and report it.",
-    updated: "30 October 2026",
+    updated: "22 December 2026",
     body: (
       <>
         <p className="pc-guide__lead">
@@ -113,7 +113,8 @@ const CORE: Guide[] = [
         <h2>7. Report it</h2>
         <ul>
           <li>United States: <a href="https://reportfraud.ftc.gov">reportfraud.ftc.gov</a> and the FBI at <a href="https://www.ic3.gov">ic3.gov</a></li>
-          <li>United Kingdom: <a href="https://www.actionfraud.police.uk">Action Fraud</a></li>
+          <li>Canada: your local police and the <a href="https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm">Canadian Anti-Fraud Centre</a> (1-888-495-8501)</li>
+          <li>United Kingdom: <a href="https://www.reportfraud.police.uk">Report Fraud</a>, which replaced Action Fraud. In Scotland, call the police on 101.</li>
           <li>If they claimed to be Microsoft: <a href="https://www.microsoft.com/reportascam">microsoft.com/reportascam</a></li>
         </ul>
 
@@ -667,7 +668,7 @@ const MORE: Guide[] = [
     short: "The refund scam, step by step",
     description:
       "How the refund scam works, why the extra money on your screen is not real, and what to do if you have already sent gift cards, crypto or a transfer.",
-    updated: "30 October 2026",
+    updated: "22 December 2026",
     body: (
       <>
         <p className="pc-guide__lead">
@@ -701,8 +702,9 @@ const MORE: Guide[] = [
           <li><b>Gift cards:</b> contact the company that issued the card straight away, with the card numbers
             and receipt. Some can freeze unspent balances.</li>
           <li><b>Cryptocurrency or money transfer app:</b> contact the app or exchange and report it.</li>
-          <li>Report it to <a href="https://reportfraud.ftc.gov">reportfraud.ftc.gov</a> (US) or{" "}
-            <a href="https://www.actionfraud.police.uk">Action Fraud</a> (UK).</li>
+          <li>Report it to <a href="https://reportfraud.ftc.gov">reportfraud.ftc.gov</a> (US), the{" "}
+            <a href="https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm">Canadian Anti-Fraud Centre</a> (Canada)
+            or <a href="https://www.reportfraud.police.uk">Report Fraud</a> (UK; in Scotland, call the police on 101).</li>
         </ul>
         <p>
           Then follow <Link href="/guides/someone-accessed-my-computer">the first-hour checklist</Link> to
@@ -724,7 +726,7 @@ const MORE: Guide[] = [
     short: "For the family member who gets the call",
     description:
       "Your mom, dad or grandparent let a scammer into their computer. What to tell them right now, how to check their computer from where you are, and how to stop it happening again.",
-    updated: "30 October 2026",
+    updated: "22 December 2026",
     body: (
       <>
         <p className="pc-guide__lead">
@@ -784,8 +786,10 @@ const MORE: Guide[] = [
         <p>
           In the US, <a href="https://reportfraud.ftc.gov">reportfraud.ftc.gov</a> and{" "}
           <a href="https://www.ic3.gov">ic3.gov</a>; the AARP Fraud Watch Network helpline (877-908-3360)
-          talks people through what happened. In the UK, <a href="https://www.actionfraud.police.uk">Action
-          Fraud</a>.
+          talks people through what happened. In Canada, the local police and the{" "}
+          <a href="https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm">Canadian Anti-Fraud Centre</a>
+          {" "}(1-888-495-8501). In the UK, <a href="https://www.reportfraud.police.uk">Report Fraud</a>, which
+          replaced Action Fraud; in Scotland, call the police on 101.
         </p>
       </>
     ),
