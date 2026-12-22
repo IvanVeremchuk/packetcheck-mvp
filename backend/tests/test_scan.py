@@ -76,7 +76,8 @@ def test_free_checks_then_credits_then_blocked(account, client):
 
         r = scan(client)  # monthly allowance used up: spends the credit
         assert r.status_code == 200
-        assert account["credits"] == 0
+        assert r.json()["usage"]["credits"] == 0
+        assert account["credits_used"] == 1
 
         r = scan(client)  # nothing left
         assert r.status_code == 403

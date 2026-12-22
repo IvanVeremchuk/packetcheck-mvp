@@ -121,7 +121,7 @@ export default function DocsPage() {
             </div>
             <div>
               <strong><code>POST {API}/analyze</code></strong>
-              <p>IP reputation for a server log (SSH, firewall, web server). Uses the check when it starts, even if it finds no addresses or a lookup fails.</p>
+              <p>IP reputation for a server log (SSH, firewall, web server). Not charged if it finds no public addresses or every lookup fails.</p>
               <pre><code>{`{
   "log_text": "Feb 03 10:12:01 server sshd[1234]: Failed password for root from 192.0.2.1"
 }`}</code></pre>

@@ -51,18 +51,19 @@ export async function POST(req: Request) {
           : [];
         if (!credited.includes(session.id)) {
           const credits = Number(current.credits ?? 0) || 0;
-          await client.users.updateUser(clerkUserId, {
-            publicMetadata: { ...current, credits: credits + PACK_CREDITS },
+          // Write only our own keys (Clerk merges them), so a check that is being charged at this
+          // moment keeps its counters. The backend counts spent credits in "credits_used".
+          await client.users.updateUserMetadata(clerkUserId, {
+            publicMetadata: { credits: credits + PACK_CREDITS },
             privateMetadata: {
-              ...privateMeta,
               credited_sessions: [...credited, session.id].slice(-25),
             },
           });
         }
       } else {
         // Keep credits and usage counters; only switch the plan.
-        await client.users.updateUser(clerkUserId, {
-          publicMetadata: { ...current, plan: "pro" },
+        await client.users.updateUserMetadata(clerkUserId, {
+          publicMetadata: { plan: "pro" },
         });
       }
 
@@ -96,10 +97,8 @@ export async function POST(req: Request) {
     const clerkUserId = customer.metadata?.clerk_user_id;
     if (clerkUserId) {
       const client = await clerkClient();
-      const user = await client.users.getUser(clerkUserId);
-      const current = (user.publicMetadata || {}) as Record<string, unknown>;
-      await client.users.updateUser(clerkUserId, {
-        publicMetadata: { ...current, plan: "free" },
+      await client.users.updateUserMetadata(clerkUserId, {
+        publicMetadata: { plan: "free" },
       });
     }
   }

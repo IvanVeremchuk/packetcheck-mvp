@@ -58,7 +58,7 @@ def check_ip_abuse(ip: str) -> dict:
         "maxAgeInDays": 90
     }
     
-    response = requests.get(url, headers=headers, params=params)
+    response = requests.get(url, headers=headers, params=params, timeout=10)
     response.raise_for_status()  # Raise exception for bad status codes
     return response.json()
 

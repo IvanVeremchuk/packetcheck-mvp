@@ -21,8 +21,9 @@ Stripe (for Checkout):
 - `STRIPE_SECRET_KEY`
 - `STRIPE_PRICE_ID` (monthly Pro subscription, $5)
 - `STRIPE_PACK_PRICE_ID` (one-time price, $3 for a 10-check pack)
-- `PACK_CREDITS` (optional, default 10: checks added per pack)
+- `PACK_CREDITS` (optional, default 10: checks added per pack; `credits` in Clerk is the total ever bought, see `backend/CONFIG.md`)
 - `STRIPE_WEBHOOK_SECRET` (required for webhook verification)
+- Webhook URL: `/api/webhook/stripe`
 - Webhook events: `checkout.session.completed`, `customer.subscription.deleted`
 
 ## Deployment (Render backend + Vercel frontend)

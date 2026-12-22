@@ -112,74 +112,99 @@ def _update_clerk_user_metadata(user_id: str, public_metadata: dict) -> bool:
     return resp.status_code == 200
 
 
-def reserve_usage(user_id: str) -> dict:
+def _allowance(metadata: dict) -> dict:
     """
-    Decide which allowance pays for one AI check, without charging yet.
+    What an account has left, and which allowance pays for the next check.
 
-    Order: the monthly allowance (free or Pro), then prepaid credits from a
-    one-time pack. Raises 403 when nothing is left. Pass the returned dict to
-    commit_usage() once the check has succeeded, so failures cost nothing.
+    Order: the monthly allowance (free or Pro), then prepaid credits. Two
+    numbers make up the credits, each written by one side only, so a purchase
+    and a charge can never overwrite each other:
+    - "credits": every credit bought. Only the Stripe webhook changes it.
+    - "credits_used": every credit spent. Only this backend changes it.
     """
-    metadata = _get_clerk_user_metadata(user_id)
     plan = metadata.get("plan", "free")
-    monthly_limit = PRO_MONTHLY_LIMIT if plan == "pro" else FREE_TIER_LIMIT
+    limit = PRO_MONTHLY_LIMIT if plan == "pro" else FREE_TIER_LIMIT
+    month = datetime.utcnow().strftime("%Y-%m")
+    count = int(metadata.get("analyses_count", 0) or 0)
+    if metadata.get("analyses_month", "") != month:
+        count = 0
+    credits_used = int(metadata.get("credits_used", 0) or 0)
+    credits = max(int(metadata.get("credits", 0) or 0) - credits_used, 0)
 
-    current_month = datetime.utcnow().strftime("%Y-%m")
-    analyses_count = int(metadata.get("analyses_count", 0) or 0)
-    if metadata.get("analyses_month", "") != current_month:
-        analyses_count = 0
-    credits = int(metadata.get("credits", 0) or 0)
-
-    if analyses_count < monthly_limit:
+    source = None
+    if count < limit:
         source = "monthly"
     elif credits > 0:
         source = "credits"
-    else:
+    return {
+        "plan": plan,
+        "limit": limit,
+        "month": month,
+        "count": count,
+        "credits_used": credits_used,
+        "credits": credits,
+        "source": source,
+    }
+
+
+def reserve_usage(user_id: str) -> dict:
+    """
+    Make sure one check can be paid for, without charging yet.
+
+    Raises 403 when nothing is left. Pass the returned metadata to
+    commit_usage() once the check has succeeded, so failures cost nothing.
+    """
+    metadata = _get_clerk_user_metadata(user_id)
+    allowance = _allowance(metadata)
+    if allowance["source"] is None:
         raise HTTPException(
             status_code=403,
             detail=(
-                f"You've used this month's {monthly_limit} AI checks. "
+                f"You've used this month's {allowance['limit']} AI checks. "
                 "A 10-check pack is $3 and never expires."
             ),
         )
-
-    return {
-        "metadata": metadata,
-        "source": source,
-        "month": current_month,
-        "analyses_count": analyses_count,
-        "credits": credits,
-    }
+    return metadata
 
 
-def commit_usage(user_id: str, reservation: dict) -> dict:
-    """Charge the allowance chosen by reserve_usage(). Returns what is left."""
-    metadata = reservation["metadata"]
-    analyses_count = reservation["analyses_count"]
-    credits = reservation["credits"]
-    if reservation["source"] == "monthly":
-        analyses_count += 1
+def commit_usage(user_id: str, reserved: dict) -> dict:
+    """
+    Charge one check. Returns what is left.
+
+    The account is read again, because a check can take a minute and the
+    customer may have bought something meanwhile. Only the counters this
+    backend owns are written; Clerk merges them into the rest. The answer is
+    ready at this point, so a problem here is logged and never hides it.
+    """
+    try:
+        metadata = _get_clerk_user_metadata(user_id) or reserved
+    except requests.RequestException:
+        metadata = reserved
+    left = _allowance(metadata)
+
+    if left["source"] == "monthly":
+        left["count"] += 1
+        change = {"analyses_month": left["month"], "analyses_count": left["count"]}
+    elif left["source"] == "credits":
+        left["credits_used"] += 1
+        left["credits"] -= 1
+        change = {"credits_used": left["credits_used"]}
     else:
-        credits = max(credits - 1, 0)
-    new_metadata = {
-        **metadata,
-        "analyses_month": reservation["month"],
-        "analyses_count": analyses_count,
-        "credits": credits,
-    }
-    _update_clerk_user_metadata(user_id, new_metadata)
-    plan = metadata.get("plan", "free")
-    monthly_limit = PRO_MONTHLY_LIMIT if plan == "pro" else FREE_TIER_LIMIT
+        change = None
+
+    if change:
+        try:
+            saved = _update_clerk_user_metadata(user_id, change)
+        except requests.RequestException:
+            saved = False
+        if not saved:
+            print("Usage was not saved: the check was delivered without a charge", flush=True)
+
     return {
-        "plan": plan,
-        "monthly_left": max(monthly_limit - analyses_count, 0),
-        "credits": credits,
+        "plan": left["plan"],
+        "monthly_left": max(left["limit"] - left["count"], 0),
+        "credits": left["credits"],
     }
-
-
-def check_and_increment_usage(user_id: str) -> None:
-    """Charge one check up front (used by the IP log analysis)."""
-    commit_usage(user_id, reserve_usage(user_id))
 
 
 class LogText(BaseModel):
@@ -187,17 +212,20 @@ class LogText(BaseModel):
 
 
 @app.post("/analyze")
-async def analyze_log(log: LogText, user_id: str = Depends(verify_clerk_token)):
+def analyze_log(log: LogText, user_id: str = Depends(verify_clerk_token)):
     """
     Analyze log text to extract IP addresses and check them against AbuseIPDB.
-    
+
+    Charges one check at the end, and only when at least one address came back
+    with data. No addresses, a timeout or failed lookups cost nothing.
+
     Args:
         log: Request body containing log_text field
         
     Returns:
         List of IP analysis results with ip, risk_score, and country
     """
-    check_and_increment_usage(user_id)
+    reserved = reserve_usage(user_id)
 
     # Validate that ABUSE_IP_KEY is set
     if not os.getenv("ABUSE_IP_KEY"):
@@ -240,12 +268,13 @@ async def analyze_log(log: LogText, user_id: str = Depends(verify_clerk_token)):
                     "ai_explanation": ai_explanation
                 })
             else:
-                # If no data in response, still add IP with default values
+                # Say so: a score of 0 alone would read as "nothing reported"
                 results.append({
                     "ip": ip,
                     "risk_score": 0,
                     "country": "Unknown",
-                    "ai_explanation": None
+                    "ai_explanation": None,
+                    "error": "No data came back for this address."
                 })
         except Exception as e:
             # Handle API errors gracefully
@@ -257,7 +286,9 @@ async def analyze_log(log: LogText, user_id: str = Depends(verify_clerk_token)):
                 "ai_explanation": None,
                 "error": f"Failed to check IP: {str(e)}"
             })
-    
+
+    if any("error" not in row for row in results):
+        commit_usage(user_id, reserved)
     return results
 
 
@@ -290,7 +321,7 @@ def scan_report(req: ScanRequest, user_id: str = Depends(verify_clerk_token)):
     if len(report) > MAX_SCAN_CHARS:
         report = report[:MAX_SCAN_CHARS]
 
-    reservation = reserve_usage(user_id)
+    reserved = reserve_usage(user_id)
 
     ip_reputation = []
     if os.getenv("ABUSE_IP_KEY"):
@@ -315,7 +346,7 @@ def scan_report(req: ScanRequest, user_id: str = Depends(verify_clerk_token)):
     except Exception as error:
         raise HTTPException(status_code=502, detail=f"AI check failed, you were not charged: {error}")
 
-    usage = commit_usage(user_id, reservation)
+    usage = commit_usage(user_id, reserved)
     return {**opinion, "ip_reputation": ip_reputation, "usage": usage}
 
 

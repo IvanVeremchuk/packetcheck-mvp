@@ -19,6 +19,15 @@ Usage limits (optional):
 - `FREE_MONTHLY_CHECKS`: AI checks included per month on the free plan. Default: 3.
 - `PRO_MONTHLY_CHECKS`: AI checks per month on Pro (fair use). Default: 150.
 
+Usage counters, kept in each user's Clerk public metadata:
+- `analyses_month`, `analyses_count`: checks used from the monthly allowance. Written by this backend.
+- `credits`: credits bought, a total that only goes up. Written by the Stripe webhook in the frontend.
+- `credits_used`: credits spent. Written by this backend. What is left is `credits - credits_used`.
+- `plan`: `free` or `pro`. Written by the Stripe webhook.
+
+Each counter has one writer, so a purchase made while a check is running is never lost. To give someone
+credits by hand, raise `credits`.
+
 Endpoints:
-- `POST /analyze`: IP reputation for a server log (existing).
+- `POST /analyze`: IP reputation for a server log. Charges one check only when at least one lookup succeeded.
 - `POST /scan`: AI second opinion on a remote-access scan report. Body: `report_text`, `local_findings`, `local_verdict`. Charges one check only on success.
