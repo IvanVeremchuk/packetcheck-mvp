@@ -7,7 +7,7 @@ import { useAuth, useUser, UserButton } from "@clerk/nextjs";
 import posthog from "posthog-js";
 import "../landing.css";
 import { analyze, condenseForAI } from "@/lib/scan/analyze";
-import { addressSummary, CHARGE_RULE, MAX_ADDRESSES, MAX_EXPLANATIONS, type AddressCount } from "@/lib/checks";
+import { addressSummary, CHARGE_RULE, IPV4_ONLY, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES, type AddressCount } from "@/lib/checks";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
@@ -193,7 +193,7 @@ export default function AppPage() {
       const count = response.headers.get("X-Addresses");
       if (count) setAddresses(JSON.parse(count));
       setResults(data);
-      if (data.length === 0) setLogNotice("No public internet addresses found in this log. You were not charged.");
+      if (data.length === 0) setLogNotice(NO_ADDRESSES);
       else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. You were not charged. Try again later.");
       posthog.capture("analysis_completed", { result_count: data.length });
     } catch (error) {
@@ -330,7 +330,7 @@ export default function AppPage() {
                   ) : null}
                   {opinion.ip_reputation.length > 0 ? (
                     <table className="pc-ip">
-                      <caption>Internet addresses checked on AbuseIPDB (at most {MAX_ADDRESSES} per report)</caption>
+                      <caption>Internet addresses checked on AbuseIPDB (IPv4 only, at most {MAX_ADDRESSES} per report)</caption>
                       <thead><tr><th>Address</th><th>Abuse score</th><th>Country</th><th>Owner</th></tr></thead>
                       <tbody>
                         {opinion.ip_reputation.map((r) => (
@@ -389,16 +389,16 @@ export default function AppPage() {
                 <span className="pc-app__hint">
                   {isLoaded && !isSignedIn
                     ? "You are signed out, so this log cannot be sent. Copy it first: the page clears when you sign in."
-                    : `The first ${MAX_ADDRESSES} public IPv4 addresses in the log are looked up on AbuseIPDB. Uses 1 check. ${CHARGE_RULE}`}
+                    : `The first ${MAX_ADDRESSES} public IPv4 addresses in the log are looked up on AbuseIPDB. IPv6 addresses are not checked. Uses 1 check. ${CHARGE_RULE}`}
                 </span>
               </div>
               {errorMessage ? <p className="pc-app__error" role="alert">{errorMessage}</p> : null}
             </section>
             <section className="pc-app__out" aria-label="Results">
-              {logNotice ? <p className="pc-app__notice" role="status">{logNotice}</p> : null}
+              {logNotice ? <p className="pc-app__partial" role="status">{logNotice}</p> : null}
               {results.length > 0 && addresses ? (
                 <p className={addresses.found > addresses.checked ? "pc-app__partial" : "pc-app__hint"} role="status">
-                  {addressSummary(addresses)}
+                  {addressSummary(addresses)} {IPV4_ONLY}
                 </p>
               ) : null}
               {results.length === 0 ? (

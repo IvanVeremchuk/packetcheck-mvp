@@ -7,6 +7,11 @@ export const CHARGE_RULE =
 export const MAX_ADDRESSES = 12;
 export const MAX_EXPLANATIONS = 3;
 
+// Lookups read IPv4 only (extract_ips in backend/utils.py), so a log or report can hold more than we checked.
+export const IPV4_ONLY = "Only IPv4 addresses are read. IPv6 addresses are not checked.";
+export const NO_ADDRESSES =
+  "No public IPv4 addresses found. IPv6 addresses are not checked yet, so this does not mean the log is clean. You were not charged.";
+
 export type AddressCount = { found: number; checked: number };
 
 /** Said above the result, so that a part of a log is never taken for the whole log. */

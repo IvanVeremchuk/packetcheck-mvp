@@ -103,7 +103,7 @@ export default function Home() {
               <Reveal className="pc-runin__step">
                 <p>
                   <b>If something looks off,</b> ask for the AI second opinion. It looks up the first 12
-                  internet addresses in the report on AbuseIPDB and explains each finding in plain words: what it is,
+                  public IPv4 addresses in the report on AbuseIPDB and explains each finding in plain words: what it is,
                   whether it is normal, and the exact steps to close it.
                 </p>
                 <div data-ui className="pc-verdict pc-runin__evidence">
