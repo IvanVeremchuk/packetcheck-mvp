@@ -344,7 +344,12 @@
 .pc-ip th, .pc-ip td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--ui-line); vertical-align: top; }
 .pc-ip th { font-weight: 500; color: var(--ui-muted); }
 .pc-ip .is-bad { color: var(--high); font-weight: 500; }
+/* Addresses stay whole; a long owner name breaks instead of pushing the page wider than the screen. */
+.pc-ip td { overflow-wrap: anywhere; }
+.pc-ip td code { white-space: nowrap; }
 @media (max-width: 860px) {
+  .pc-ip { font-size: 13px; }
+  .pc-ip th, .pc-ip td { padding: 10px 4px; }
   .pc-app__grid { grid-template-columns: 1fr; }
   .pc-app__in { position: static; }
   .pc-app__tabs { min-width: 0; width: 100%; }
