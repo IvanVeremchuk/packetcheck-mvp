@@ -28,7 +28,7 @@ export function AccountLink() {
         </SignInButton>
       </SignedOut>
       <SignedIn>
-        <Link href="/app">Open app</Link>
+        <Link href="/app">Your checks</Link>
         <UserButton />
       </SignedIn>
     </>
