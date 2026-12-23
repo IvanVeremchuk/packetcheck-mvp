@@ -22,6 +22,8 @@
   --medium-bg: #f6e8c4;
   --ok: #17663f;
   --ok-bg: #dfeee5;
+  --unsure: #24415a;
+  --unsure-bg: #e1e8ef;
 
   --r-s: 8px;
   --r-m: 12px;
@@ -237,6 +239,10 @@
 .pc-result__verdict--clear { background: var(--ok-bg); }
 .pc-result__verdict--clear strong { color: var(--ok); }
 .pc-result__verdict--empty { background: var(--paper); }
+/* Nothing found, but not enough to say "all clear": slate, so nobody reads it as green, amber or red. */
+.pc-result__verdict--unsure { background: var(--unsure-bg); }
+.pc-result__verdict--unsure strong { color: var(--unsure); }
+.pc-result__next { justify-self: start; margin: 4px 0 2px; }
 .pc-result__verdict .ui-muted { font-size: var(--step-small); }
 .pc-result__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pc-result__list > li { transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
@@ -244,7 +250,7 @@
 .pc-result { --from-x: -16px; --from-y: 0px; }
 @starting-style { .pc-result__list > li { opacity: 0; transform: translate(var(--from-x), var(--from-y)); } }
 @keyframes pc-arrive { from { opacity: 0; transform: translate(var(--from-x), var(--from-y)); } }
-.pc-result__verdict--alert, .pc-result__verdict--review, .pc-result__verdict--clear { animation: pc-arrive var(--dur-base) var(--ease-out); }
+.pc-result__verdict--alert, .pc-result__verdict--review, .pc-result__verdict--clear, .pc-result__verdict--unsure { animation: pc-arrive var(--dur-base) var(--ease-out); }
 .pc-result__list > li:nth-child(2) { transition-delay: var(--stagger); }
 .pc-result__list > li:nth-child(3) { transition-delay: calc(2 * var(--stagger)); }
 .pc-result__list > li:nth-child(4) { transition-delay: calc(3 * var(--stagger)); }

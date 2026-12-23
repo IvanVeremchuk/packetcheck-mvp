@@ -419,7 +419,7 @@ export default function AppPage() {
               ) : (
                 <div data-ui style={{ border: 0, background: "transparent" }}>
                   <ScanResultView result={local} />
-                  {local.verdict === "empty" ? <Link href="/#scan" className="pc-link pc-app__more">No report yet? Get the free scanner</Link> : null}
+                  {local.verdict === "empty" && !report.trim() ? <Link href="/#scan" className="pc-link pc-app__more">No report yet? Get the free scanner</Link> : null}
                 </div>
               )}
             </section>
