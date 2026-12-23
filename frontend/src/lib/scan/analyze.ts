@@ -97,6 +97,10 @@ for (let port = 5903; port <= 5909; port++) LISTEN_PORTS[port] = LISTEN_PORTS[59
 
 const LOGIN_NAMES = ["Remote Desktop (RDP)", "VNC screen sharing", "SSH remote login", "Telnet"];
 
+/** What a port on this computer is for. Remote Desktop can be set to another port. */
+const portInfo = (port: number, rdpPort?: number) => LISTEN_PORTS[rdpPort && port === rdpPort ? 3389 : port];
+const isLogin = (port: number, rdpPort?: number) => LOGIN_NAMES.includes(portInfo(port, rdpPort)?.name);
+
 // Without -n, netstat, ss and lsof show the names from /etc/services. These are the ones the rules need.
 const PORT_NAMES: Record<string, number> = {
   ssh: 22, telnet: 23, "ms-wbt-server": 3389, rfb: 5900, vnc: 5900, "vnc-server": 5900, wsman: 5985, wsmans: 5986,
@@ -174,6 +178,20 @@ const TOOLS: Array<[RegExp, ToolInfo]> = [
   [/\b(nc|ncat|netcat|socat|plink)(\.exe)?$/i, { name: "a raw network shell tool", severity: "high", kind: "shell" }],
 ];
 
+const SSH_PROGRAM = /^(sshd?(-sess\w*)?|plink|putty)(\.exe)?$/i;
+
+// What "launchctl print-disabled" calls the switches in System Settings. Old versions of macOS say "false" for not disabled.
+const MAC_SHARING: Array<[RegExp, string]> = [
+  [/com\.apple\.screensharing"? => (enabled|false)/, "Screen Sharing"],
+  [/com\.openssh\.sshd"? => (enabled|false)/, "Remote Login"],
+  [/com\.apple\.RemoteManagement"? => (enabled|false)/, "Remote Management"],
+];
+
+// Programs that use some of the ports above for normal work: then the finding is yellow, not red.
+const DEVELOPER = /^(com\.docke[\w.]*|docker-pr\w*|node|java)(\.exe)?$/i;
+const IRC_CHAT = /^(hexchat|mirc|irssi|weechat\S*|konversat\w*|kvirc\S*)(\.exe)?$/i;
+const MAC_SCREEN = /^(launchd|screensha\w*|ARDAgent)$/;
+
 // Windows programs that should rarely hold a live connection to the internet.
 const LOLBINS = /^(powershell|pwsh|cmd|rundll32|regsvr32|mshta|wscript|cscript|certutil|bitsadmin|msbuild|installutil|wmic)(\.exe)?$/i;
 const ODD_PLACE = /\\appdata\\local\\temp\\|\\windows\\temp\\|\\users\\public\\|\\downloads\\|\\perflogs\\|\$recycle\.bin|^\/tmp\/|^\/var\/tmp\/|^\/dev\/shm\/|^\/private\/tmp\//i;
@@ -201,6 +219,15 @@ function isLoopback(addr?: string): boolean {
   return /^127\./.test(a) || a === "::1" || a === "localhost";
 }
 
+/** Both ends on this computer: a loopback address, or the computer's own address on both sides. */
+const isInside = (c: Socket) => isLoopback(c.localAddr) || isLoopback(c.remoteAddr) || c.localAddr === c.remoteAddr;
+
+/** Two public IPv6 addresses with the same first half are in the same network, for example at home. */
+const sameNetwork = (a: string, b: string) => {
+  const half = (addr: string) => addr.toLowerCase().split(":", 4);
+  return half(a).length === 4 && !half(a).includes("") && half(a).join() === half(b).join();
+};
+
 /** Address and port. A name instead of a number that we do not know gives port 0 and the name. */
 function splitHostPort(s: string): [string, number, string?] {
   const t = s.trim().replace(/^\[/, "");
@@ -224,7 +251,7 @@ function roleOf(state: string, remote: string, pid?: string): { kind: "listen" |
   const word = stateWord(state);
   if (ENDED.test(word)) return null;
   if (/^(LISTEN|LISTENING|ABHÖREN)$/.test(word) || /[:.][0*]$/.test(remote)) return { kind: "listen" };
-  if (/^(ESTAB|ESTABLISHED|HERGESTELLT|VERBUNDEN|SYN_SENT)$/.test(word)) return { kind: "conn" };
+  if (/^(ESTAB|ESTABLISHED|HERGESTELLT|VERBUNDEN|SYN_?SENT)$/.test(word)) return { kind: "conn" };
   // Windows gives connections that have ended to process 0.
   return pid === "0" ? null : { kind: "conn", unsure: true };
 }
@@ -287,13 +314,17 @@ function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: 
         if (!isPort(3)) { notes.unread++; break; }
         sockets.push({ kind: "listen", localAddr: f[2], localPort: Number(f[3]), pid: f[4], process: programName(f[5]), path: rest(6) });
         break;
-      case "CONN":
+      case "CONN": {
         if (!isPort(3) || !isPort(5)) { notes.unread++; break; }
+        // On old Windows our scanner copies the state word of netstat, in the language of the computer.
+        const role = f[6] ? roleOf(f[6], "", f[7]) : { unsure: undefined };
+        if (!role) break;
         sockets.push({
           kind: "conn", localAddr: f[2], localPort: Number(f[3]), remoteAddr: f[4], remotePort: Number(f[5]),
-          state: f[6], pid: f[7], process: programName(f[8]), path: rest(9),
+          state: f[6], unsure: role.unsure, pid: f[7], process: programName(f[8]), path: rest(9),
         });
         break;
+      }
       case "RDP":
         if (f[1] === "enabled") extra.rdpEnabled = f[2] === "1";
         if (f[1] === "port") extra.rdpPort = Number(f[2]) || undefined;
@@ -482,19 +513,20 @@ export function analyze(input: string): ScanResult {
   const conns = sockets.filter((s) => s.kind === "conn");
   const listenPorts = new Set(listening.filter((s) => !isLoopback(s.localAddr)).map((s) => s.localPort));
 
-  const portInfo = (port: number) => (extra.rdpPort && port === extra.rdpPort ? LISTEN_PORTS[3389] : LISTEN_PORTS[port]);
+  const macSharing = extra.sharing.flatMap((line) => MAC_SHARING.filter(([on]) => on.test(line)).map(([, name]) => [name, line]));
+  const maybeEnded = "We do not know the word for its state, so the connection may already have ended.";
 
   // 1. Someone connected in right now over a remote-login port. Only the port on this side counts: port 3389 or 22 on
   // the other side is this computer connecting out.
   for (const c of conns) {
-    if (!c.remoteAddr || isLoopback(c.remoteAddr) || isLoopback(c.localAddr)) continue;
-    const inboundPort = portInfo(c.localPort);
-    const outside = !isPrivate(c.remoteAddr) && !isBareName(c.remoteAddr);
+    if (!c.remoteAddr || isInside(c)) continue;
+    const inboundPort = portInfo(c.localPort, extra.rdpPort);
+    const outside = !isPrivate(c.remoteAddr) && !isBareName(c.remoteAddr) && !sameNetwork(c.localAddr, c.remoteAddr);
     const isName = !/^[\d.]+$|:/.test(c.remoteAddr);
     const who = isName ? "Another computer" : outside ? "An address on the internet" : "Another device on your local network";
     const seenOpen = listenPorts.has(c.localPort);
     if (!inboundPort) {
-      if (!seenOpen || isPrivate(c.remoteAddr) || /^SYN/i.test(c.state ?? "")) continue;
+      if (!seenOpen || (!outside && !isBareName(c.remoteAddr)) || /^SYN/i.test(c.state ?? "")) continue;
       add(
         {
           id: `visitor-${c.localPort}`,
@@ -529,7 +561,7 @@ export function analyze(input: string): ScanResult {
                 ? "That is what it looks like when someone is signed in from there, or is trying to sign in."
                 : "That is what it looks like when someone uses it from there.",
             seenOpen ? "" : "The report has no line that shows this port as open, so we do not know which program answers.",
-            c.unsure ? "We do not know the word for its state, so the connection may already have ended." : "",
+            c.unsure ? maybeEnded : "",
           ].filter(Boolean).join(" "),
           action: outside
             ? "If this is not you or someone you trust, unplug from the internet or turn off Wi-Fi now, then change your passwords from a different device. Then run a full scan."
@@ -553,19 +585,66 @@ export function analyze(input: string): ScanResult {
     }
   }
 
+  // 1b. This computer connected to its own login port. Behind a tunnel, a login from outside looks like this. A report
+  // can show both ends of one connection: the program that connects, and the service that answers.
+  const inner = new Map<string, { from?: Socket; to?: Socket }>();
+  for (const c of conns) {
+    if (!isInside(c) || /^SYN/i.test(c.state ?? "")) continue;
+    const from = isLogin(c.remotePort!, extra.rdpPort);
+    if (!from && !isLogin(c.localPort, extra.rdpPort)) continue;
+    const key = from ? `${c.remotePort} ${c.localPort}` : `${c.localPort} ${c.remotePort}`;
+    inner.set(key, { ...inner.get(key), [from ? "from" : "to"]: c });
+  }
+  for (const [key, { from, to }] of inner) {
+    const port = parseInt(key);
+    const { name } = portInfo(port, extra.rdpPort);
+    // A program that passes connections on. Over SSH itself, the SSH programs are the normal ones.
+    const passesOn = (program?: string) =>
+      !!program && (/tunnel|shell/.test(toolFor(program)?.kind ?? "") || (SSH_PROGRAM.test(program) && name !== "SSH remote login"));
+    // The tunnel itself answers on this port: the way from this computer to another one, not into this one.
+    if (passesOn(to?.process || listening.find((s) => s.localPort === port && s.process)?.process)) continue;
+    const program = from?.process;
+    const tunnel = passesOn(program);
+    add(
+      {
+        id: `inside-${port}`,
+        severity: tunnel ? "high" : "medium",
+        title: tunnel ? `Someone may be using ${name} through a tunnel` : `This computer is connected to itself over ${name}`,
+        detail: [
+          `${program || "A program"} on this computer is connected to the computer's own port ${port}.`,
+          tunnel
+            ? `${program} can pass on a connection from another place, so someone may be signed in from there, or trying to sign in. The report does not show from where.`
+            : "That is normal if you set it up yourself, for example for a virtual machine. But a tunnel looks the same: someone signs in from another place, and here it looks like a connection from inside.",
+          (from ?? to)!.unsure ? maybeEnded : "",
+        ].filter(Boolean).join(" "),
+        action: tunnel
+          ? `If you did not set this up, disconnect from the internet, stop ${program} and change your passwords from a different device.`
+          : "If you do not know what this is, disconnect from the internet and run a full antivirus scan.",
+      },
+      fmtSocket((from ?? to)!),
+    );
+  }
+
   // 2. Open listening ports that belong to remote-access tools or backdoors.
   for (const s of listening) {
     if (isLoopback(s.localAddr)) continue;
-    const known = portInfo(s.localPort);
+    const known = portInfo(s.localPort, extra.rdpPort);
     if (!known) continue;
+    const developer = known.name === "a common backdoor port" && DEVELOPER.test(s.process ?? "");
+    // The Mac's own Screen Sharing is like Remote Desktop on Windows: a switch in the settings, not a strange program.
+    const macScreen = known.name === "VNC screen sharing" && (s.process ? MAC_SCREEN.test(s.process) : macSharing.some(([name]) => name !== "Remote Login"));
+    const severity = developer || macScreen ? "medium" : known.severity;
     add(
       {
         id: `listen-${known.name}`,
-        severity: known.severity,
+        severity,
         title: `${known.name[0].toUpperCase()}${known.name.slice(1)} is open (port ${s.localPort})`,
-        detail: known.note,
-        action:
-          known.severity === "high"
+        detail: developer
+          ? `${known.note} But ${s.process} is a tool for developers, and they use this port for normal work too.`
+          : macScreen ? "The Mac's own Screen Sharing is waiting for someone to view and control the screen." : known.note,
+        action: developer
+          ? "If nobody writes software on this computer, find out who installed that program."
+          : severity === "high"
             ? "If you did not set this up, find the program that owns it, uninstall it and run a full antivirus scan."
             : "If you do not use it, turn it off. If you do, make sure it has a strong password.",
       },
@@ -576,17 +655,35 @@ export function analyze(input: string): ScanResult {
   // 3. Outbound connections to backdoor ports, remote-control relays and odd programs.
   const publicRemotes = new Set<string>();
   for (const c of conns) {
-    if (!c.remoteAddr || isPrivate(c.remoteAddr) || isLoopback(c.localAddr)) continue;
-    publicRemotes.add(c.remoteAddr);
+    if (!c.remoteAddr || isInside(c)) continue;
     const bad = c.remotePort ? BAD_REMOTE_PORTS[c.remotePort] : undefined;
+    if (isPrivate(c.remoteAddr)) {
+      if (bad) {
+        add(
+          {
+            id: `badport-${c.remotePort}`,
+            severity: "medium",
+            title: `Connection to port ${c.remotePort} on another device in your network`,
+            detail: `This port is known from: ${bad}. A normal program or a device at home can use the same number, so this alone does not mean that something is wrong.`,
+            action: `Look at the program name and at which device ${c.remoteAddr} is. If you do not recognise them, run a full antivirus scan on both.`,
+          },
+          fmtSocket(c),
+        );
+      }
+      continue;
+    }
+    publicRemotes.add(c.remoteAddr);
     if (bad) {
+      const chat = bad === "IRC botnet" && IRC_CHAT.test(c.process ?? "");
       add(
         {
           id: `badport-${c.remotePort}`,
-          severity: "high",
-          title: `Connection to port ${c.remotePort}, used by ${bad}`,
-          detail: "Normal apps almost never use this port. A program on this computer may be taking orders from someone else.",
-          action: "Disconnect from the internet, note the program name, then remove it and run a full antivirus scan.",
+          severity: chat ? "medium" : "high",
+          title: chat ? `${c.process} is connected to an IRC chat server` : `Connection to port ${c.remotePort}, used by ${bad}`,
+          detail: chat
+            ? "That is normal if you use this chat program. Some backdoors take their orders over IRC too."
+            : "Normal apps almost never use this port. A program on this computer may be taking orders from someone else.",
+          action: chat ? "If you did not install this program yourself, uninstall it and run a full antivirus scan." : "Disconnect from the internet, note the program name, then remove it and run a full antivirus scan.",
         },
         fmtSocket(c),
       );
@@ -720,6 +817,21 @@ export function analyze(input: string): ScanResult {
         action: "Control Panel → System → Remote settings → untick 'Allow Remote Assistance connections'.",
       },
       "Remote Assistance enabled",
+    );
+  }
+  for (const [name, line] of macSharing) {
+    add(
+      {
+        id: `sharing-${name}`,
+        severity: "medium",
+        title: `${name} is switched on`,
+        detail:
+          name === "Remote Login"
+            ? "Someone who knows a password of this Mac can sign in from another computer and run commands."
+            : "Someone with access can see and control the screen of this Mac from another computer.",
+        action: `System Settings → General → Sharing → turn off ${name}, unless you use it.`,
+      },
+      line,
     );
   }
   for (const s of extra.sessions) {
@@ -872,7 +984,7 @@ export function analyze(input: string): ScanResult {
 }
 
 // The lines worth sending for the AI second opinion: drops loopback chatter so
-// the request stays small (and cheap). A report that is still too long is cut at the end of a
+// the request stays small (and cheap), but keeps loopback lines with a login port: a tunnel looks like that. A report that is still too long is cut at the end of a
 // line, and the page says how much was read.
 export type Condensed = { text: string; readLines: number; totalLines: number; cut: boolean };
 
@@ -881,15 +993,18 @@ export function condenseForAI(text: string, maxChars = 24000): Condensed {
   let length = 0;
   let totalLines = 0;
   let cut = false;
+  const rdpPort = Number(text.match(/^RDP\tport\t(\d+)/m)?.[1]);
+  const chatter = (...ports: string[]) => !ports.some((port) => isLogin(Number(port), rdpPort));
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (!line) continue;
     if (/^(CONN|LISTEN)\t/.test(line)) {
       const f = line.split("\t");
-      if (f[0] === "CONN" && isLoopback(f[4])) continue;
-      if (f[0] === "LISTEN" && isLoopback(f[2])) continue;
-    } else if (/(127\.0\.0\.1|\[::1\]|::1)[:.]\d+\s+(127\.0\.0\.1|\[::1\]|::1)/.test(line)) {
-      continue;
+      if (f[0] === "CONN" && isLoopback(f[4]) && chatter(f[3], f[5])) continue;
+      if (f[0] === "LISTEN" && isLoopback(f[2]) && chatter(f[3])) continue;
+    } else {
+      const inside = line.match(/(?:127\.0\.0\.1|\[::1\]|::1)[:.](\d+)\s+(?:127\.0\.0\.1|\[::1\]|::1)(?:[:.](\d+))?/);
+      if (inside && chatter(inside[1], inside[2])) continue;
     }
     totalLines += 1;
     const newLength = length + line.length + (keep.length ? 1 : 0);

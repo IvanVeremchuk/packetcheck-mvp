@@ -12,7 +12,7 @@
 # or of another user: only an administrator can see its name.
 
 OUT="${PACKETCHECK_OUT:-$HOME/packetcheck-report.txt}"
-TOOLS='teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|ammyy|vnc|x11vnc|netsupport|atera|meshagent|simplehelp|supremo|remotepc|zohoassist|dwagent|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|frps|socat|ncat|netcat|remoting_host|chrome-remote-desktop|beyondtrust|bomgar|nomachine|nxserver|pulseway|ninjarmm|syncro|meterpreter|sliver|havoc|hoptodesk|todesk|getscreen'
+TOOLS='teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|ammyy|vnc|x11vnc|netsupport|atera|meshagent|simplehelp|supremo|remotepc|zohoassist|dwagent|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|frps|socat|ncat|netcat|remoting_host|chrome-remote-desktop|beyondtrust|bomgar|nomachine|nxserver|pulseway|ninjarmm|syncro|meterpreter|sliver|havoc|hoptodesk|(^|[^u])todesk|getscreen'
 OS=$(uname -s)
 START=$(date +%s)
 
@@ -96,6 +96,8 @@ echo '  [2/5] Remote logins and sharing'
 who 2>/dev/null | while read -r line; do emit SESSION "$line" >> "$OUT"; done
 if [ "$OS" = "Darwin" ]; then
   launchctl print-disabled system 2>/dev/null | grep -E '"com.openssh.sshd"|"com.apple.screensharing"' | while read -r line; do emit SHARING "$line" >> "$OUT"; done
+  # macOS keeps this file while Remote Management is on.
+  [ -e "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd" ] && emit SHARING '"com.apple.RemoteManagement" => enabled' >> "$OUT"
 fi
 
 echo '  [3/5] Remote-control programs'

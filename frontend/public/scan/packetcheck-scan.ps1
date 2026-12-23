@@ -24,7 +24,7 @@ function Emit([object[]]$parts) {
 }
 
 # Names of remote-access tools, tunnels and known remote-access trojans.
-$remoteTools = 'teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|goto resolve|ammyy|vnc|winvnc|tvnserver|netsupport|client32|rutserv|rfusclient|remote utilities|atera|meshagent|mesh agent|simplehelp|supremo|remotepc|zoho assist|zohoassist|dwagent|dwservice|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|plink|remoting_host|chrome remote desktop|beyondtrust|bomgar|nomachine|nxserver|itarian|pulseway|ninjarmm|syncro|quasar|asyncrat|njrat|remcos|darkcomet|nanocore|dcrat|xworm|warzone|netwire|meterpreter|ultraviewer|hoptodesk|aeroadmin|todesk|iperius|getscreen|quickassist'
+$remoteTools = 'teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|goto resolve|ammyy|vnc|winvnc|tvnserver|netsupport|client32|rutserv|rfusclient|remote utilities|atera|meshagent|mesh agent|simplehelp|supremo|remotepc|zoho assist|zohoassist|dwagent|dwservice|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|plink|remoting_host|chrome remote desktop|beyondtrust|bomgar|nomachine|nxserver|itarian|pulseway|ninjarmm|syncro|quasar|asyncrat|njrat|remcos|darkcomet|nanocore|dcrat|xworm|warzone|netwire|meterpreter|ultraviewer|hoptodesk|aeroadmin|\btodesk|iperius|getscreen|quickassist'
 
 Write-Host ''
 Write-Host '  PacketCheck quick scan' -ForegroundColor Green
@@ -60,18 +60,19 @@ if ($tcp) {
   }
 }
 else {
-  # Older systems: fall back to netstat.
+  # Older systems: fall back to netstat. It translates the state, so an open port is known by its empty
+  # other side (0.0.0.0:0), and a connection that has ended by process 0. The process id is always last.
   foreach ($line in (netstat -ano)) {
     $f = ($line.Trim() -split '\s+')
     if ($f.Count -lt 5 -or $f[0] -ne 'TCP') { continue }
     $lp = $f[1].LastIndexOf(':'); $rp = $f[2].LastIndexOf(':')
-    $id = [int]$f[4]
-    if ($f[3] -eq 'LISTENING') {
+    $id = [int]$f[-1]
+    if ($f[2] -match ':0$') {
       Emit @('LISTEN', 'TCP', $f[1].Substring(0, $lp), $f[1].Substring($lp + 1), $id, (ProcName $id), (ProcPath $id))
       $netPids[$id] = $true
     }
-    elseif ($f[3] -eq 'ESTABLISHED' -or $f[3] -eq 'SYN_SENT') {
-      Emit @('CONN', 'TCP', $f[1].Substring(0, $lp), $f[1].Substring($lp + 1), $f[2].Substring(0, $rp), $f[2].Substring($rp + 1), $f[3], $id, (ProcName $id), (ProcPath $id))
+    elseif ($id -ne 0) {
+      Emit @('CONN', 'TCP', $f[1].Substring(0, $lp), $f[1].Substring($lp + 1), $f[2].Substring(0, $rp), $f[2].Substring($rp + 1), ($f[3..($f.Count - 2)] -join ' '), $id, (ProcName $id), (ProcPath $id))
       $netPids[$id] = $true
     }
   }
@@ -144,12 +145,14 @@ if ($admins) {
   foreach ($a in $admins) { Emit @('ADMIN', $a.Name, $a.PrincipalSource) }
 }
 else {
-  $lines = net localgroup administrators 2>$null
+  # The group has another name in other languages. The names stand between a line of dashes and a last sentence.
+  $sid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+  $group = $sid.Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
   $take = $false
-  foreach ($l in $lines) {
-    if ($l -match '^-{5,}') { $take = $true; continue }
-    if ($take -and $l -and $l -notmatch 'command completed') { Emit @('ADMIN', $l.Trim(), '') }
+  $names = foreach ($l in (net localgroup $group 2>$null)) {
+    if ($l -match '^-{5,}') { $take = $true } elseif ($take -and $l.Trim()) { $l.Trim() }
   }
+  foreach ($n in ($names | Select-Object -SkipLast 1)) { Emit @('ADMIN', $n, '') }
 }
 
 Write-Host '  [6/6] Antivirus status' -ForegroundColor Gray
@@ -175,7 +178,8 @@ $notes = New-Object System.Collections.Generic.List[string]
 $rdpOn = $out -contains "RDP`tenabled`t1"
 if ($rdpOn) { $notes.Add('Remote Desktop is switched ON. If you did not turn it on, turn it off.') }
 foreach ($s in ($out | Where-Object { $_ -like "SESSION`t*" })) {
-  if ($s -match 'rdp-tcp#\d+' -and $s -match 'Active') { $notes.Add("Someone is signed in over Remote Desktop right now: $($s.Split("`t")[1])") }
+  # The number is there only while someone is connected; the state after it is translated.
+  if ($s -match 'rdp-tcp#\d+') { $notes.Add("Someone is signed in over Remote Desktop right now: $($s.Split("`t")[1])") }
 }
 $tools = @($out | Where-Object { $_ -like "PROC`t*" -or $_ -like "SERVICE`t*" } | ForEach-Object { $_.Split("`t")[1] } | Where-Object { $_.ToLower() -match $remoteTools } | Sort-Object -Unique)
 if ($tools.Count -gt 0) { $notes.Add("Remote-control software found: $($tools -join ', ')") }

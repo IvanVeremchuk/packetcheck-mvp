@@ -140,7 +140,91 @@ test("Autodesk is not ToDesk", () => {
   assert.deepEqual(program("ToDesk_Service.exe").ids, ["tool-ToDesk"]);
 });
 
+// ---- a login through a tunnel, backdoor ports at home, sharing on a Mac
+
+const inside = (program, port, answers = "svchost.exe", from = "127.0.0.1") => [
+  row("CONN", "TCP", from, "52000", from, port, "Established", "70", program, ""),
+  row("CONN", "TCP", from, port, from, "52000", "Established", "71", answers, ""),
+];
+
+test("a program that passes connections on and is connected to this computer's own login port is red", () => {
+  for (const [program, port, answers] of [["ngrok.exe", 3389], ["ssh.exe", 3389], ["sshd-sess", 5900, "screensha"], ["cloudflared", 22, "sshd"], ["chisel", 5901, "Xvnc"]]) {
+    const result = read(scan(...inside(program, port, answers)));
+    const found = finding(result, `inside-${port}`);
+    assert.equal(found?.severity, "high", program);
+    assert.match(found.title, /^Someone may be using .* through a tunnel$/);
+    assert.match(found.detail, /can pass on a connection from another place.*does not show from where/);
+    assert.equal(found.evidence.length, 1, "both ends are one connection");
+    assert.ok(!result.ids.includes(`inbound-${port}`));
+  }
+});
+
+test("any other program there is yellow, in every format, and the words leave both possibilities", () => {
+  const lines = {
+    "our scanner": scan(...inside("abc.exe", 3389)),
+    "own address on both sides": scan(...inside("abc.exe", 3389, "svchost.exe", "192.168.1.20")),
+    "other Remote Desktop port": scan(row("RDP", "port", "33890"), ...inside("abc.exe", 33890)),
+    "ssh to itself": scan(...inside("ssh", 22, "sshd")),
+    "Windows netstat": [WIN_OPEN, WIN_WEB, win("127.0.0.1:3389", "127.0.0.1:52000", "ESTABLISHED")].join("\n"),
+    "Windows, IPv6": [WIN_OPEN, WIN_WEB, win("[::1]:52000", "[::1]:3389", "ESTABLISHED")].join("\n"),
+    "macOS netstat": "tcp4 0 0 *.49152 *.* LISTEN\ntcp4 0 0 127.0.0.1.52000 127.0.0.1.5900 ESTABLISHED",
+    ss: "LISTEN 0 1 0.0.0.0:631 0.0.0.0:*\nESTAB 0 0 127.0.0.1:52000 127.0.0.1:22",
+  };
+  for (const [name, text] of Object.entries(lines)) {
+    const result = read(text);
+    const found = result.findings.filter((one) => one.severity !== "info");
+    assert.deepEqual([result.verdict, found.length, found[0]?.id.startsWith("inside-")], ["review", 1, true], name);
+    assert.match(found[0].title, /^This computer is connected to itself over /, name);
+    assert.match(found[0].detail, /normal if you set it up yourself.*But a tunnel looks the same/, name);
+  }
+});
+
+test("the way out through a tunnel, a service that only waits, and ordinary chatter are no findings", () => {
+  // ssh -L 5901:... : the tunnel itself answers, so this is a person here who looks at another computer.
+  assert.deepEqual(read(scan(...inside("viewer", 5901, "ssh"))).ids, []);
+  assert.deepEqual(read(scan(row("LISTEN", "TCP", "127.0.0.1", "5901", "9", "ssh", ""), inside("viewer", 5901)[0])).ids, []);
+  assert.deepEqual(read(scan(row("LISTEN", "TCP", "127.0.0.1", "5900", "9", "qemu", ""), ...inside("chrome.exe", 49671, "chrome.exe"))).ids, []);
+});
+
+test("a backdoor port on a device in the same network is yellow and calm, on the internet red", () => {
+  const to = (address) => finding(read(scan(row("CONN", "TCP", "192.168.1.20", "50500", address, "4444", "Established", "61", "abc.exe", ""))), "badport-4444");
+  assert.equal(to("192.168.1.9").severity, "medium");
+  assert.match(to("192.168.1.9").detail, /this alone does not mean that something is wrong/);
+  assert.equal(to(OUTSIDE).severity, "high");
+  assert.equal(to("127.0.0.1"), undefined);
+});
+
+test("macOS sharing settings: what is switched on is said, in old and new words", () => {
+  const names = { "com.apple.screensharing": "Screen Sharing", "com.openssh.sshd": "Remote Login", "com.apple.RemoteManagement": "Remote Management" };
+  for (const [key, name] of Object.entries(names)) {
+    for (const on of ["enabled", "false"]) {
+      const result = read(scan(row("SHARING", `"${key}" => ${on}`)));
+      assert.deepEqual([result.verdict, finding(result, `sharing-${name}`)?.title], ["review", `${name} is switched on`]);
+    }
+    for (const off of ["disabled", "true"]) assert.equal(read(scan(row("SHARING", `"${key}" => ${off}`))).verdict, "clear");
+  }
+});
+
+test("normal programs on ports that backdoors like, and your own devices, are yellow and not red", () => {
+  const open = (port, program, ...more) => read(scan(row("LISTEN", "TCP", "*", port, "9", program, ""), ...more));
+  for (const [port, program] of [[4444, "com.docker.backend.exe"], [1337, "node"], [5900, "launchd"]]) assert.equal(open(port, program).verdict, "review", program);
+  for (const [port, program] of [[4444, "abc.exe"], [1337, "bash"], [5900, "winvnc.exe"], [1604, "node"]]) assert.equal(open(port, program).verdict, "alert", program);
+  assert.equal(open(5900, "?", row("SHARING", '"com.apple.screensharing" => enabled')).verdict, "review");
+  const chat = (program) => read(scan(row("CONN", "TCP", "192.168.1.20", "50500", OUTSIDE, "6697", "Established", "61", program, ""))).verdict;
+  assert.deepEqual([chat("hexchat"), chat("svch0st.exe")], ["review", "alert"]);
+  const visit = (from) => open(5900, "launchd", row("CONN", "TCP", "2001:db8:1:2::20", "5900", from, "51822", "ESTABLISHED", "9", "screensha", ""));
+  assert.match(finding(visit("2001:db8:1:2::77"), "inbound-5900").detail, /local network/);
+  assert.deepEqual([visit("2001:db8:1:2::77").verdict, visit("2001:db8:1:3::77").verdict], ["review", "alert"]);
+});
+
 // ---- the report is in another language or form
+
+test("our scanner on an old, translated Windows: the state word is copied as it is", () => {
+  const live = (state) => read(scan(row("LISTEN", "TCP", "0.0.0.0", "3389", "1320", "svchost.exe", ""), row("CONN", "TCP", "192.168.1.20", "3389", OUTSIDE, "51822", state, "1320", "svchost.exe", "")));
+  for (const state of ["ESTABLISHED", "Established", "HERGESTELLT", "CONNEXION ÉTABLIE", "???"]) assert.equal(live(state).verdict, "alert", state);
+  assert.match(finding(live("???"), "inbound-3389").detail, /may already have ended/);
+  for (const state of ["CLOSE_WAIT", "SCHLIESSEN_WARTEN"]) assert.equal(finding(live(state), "inbound-3389"), undefined, state);
+});
 
 test("translated Windows: open ports and connections are read", () => {
   const german = read("  Proto  Lokale Adresse  Remoteadresse  Status  PID", win("0.0.0.0:3389", "0.0.0.0:0", "ABHÖREN"), win("[::]:3389", "[::]:0", "ABHÖREN"), win("192.168.1.20:3389", `${OUTSIDE}:51822`, "HERGESTELLT"));

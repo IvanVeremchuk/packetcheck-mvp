@@ -49,9 +49,15 @@ test("without administrator rights: every connection is there once, with a ? whe
     const result = analyze(text);
     assert.deepEqual([result.verdict, result.gaps], ["alert", ["some-names"]], name);
     // The same computer without the stranger.
-    const normal = analyze(text.split("\n").filter((line) => !/203\.0\.113|TCP\t\S+\t22\t/.test(line)).join("\n"));
+    const normal = analyze(text.split("\n").filter((line) => !/203\.0\.113|TCP\t\S+\t22\t|^SHARING/.test(line)).join("\n"));
     assert.equal(normal.verdict, "clear", name);
   }
+});
+
+test("the Windows scanner does not look for words that Windows translates", () => {
+  // There is no PowerShell here to run it, so this reads its text.
+  const script = readFileSync(new URL("../../../public/scan/packetcheck-scan.ps1", import.meta.url), "utf8");
+  assert.doesNotMatch(script, /'(LISTENING|ESTABLISHED|SYN_SENT|Active)'|command completed|localgroup administrators/);
 });
 
 test("when the system's list is missing, the report does not claim to be complete", () => {
