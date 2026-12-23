@@ -111,6 +111,35 @@ test("a login at this computer's own screen is not a login from another address"
   assert.equal(read(scan(row("SESSION", "rdp-tcp  65536  Listen"), row("SESSION", "console  anna  1  Active"))).verdict, "clear");
 });
 
+test("a stranger on an open port that is not on our list is yellow, in calm words", () => {
+  for (const port of [9999, 33890, 445, 4000]) {
+    for (const [name, line] of Object.entries(IN)) {
+      const open = name === "our scanner" ? scan(row("LISTEN", "TCP", "0.0.0.0", port, "1320", "x", "")) : win(`0.0.0.0:${port}`, "0.0.0.0:0", "LISTENING");
+      const result = read(open, line(port).split("\n").find((one) => one.includes("51822")));
+      assert.equal(finding(result, `visitor-${port}`)?.severity, "medium", `${name}, ${port}`);
+      assert.equal(result.verdict, "review", `${name}, ${port}`);
+      assert.match(finding(result, `visitor-${port}`).detail, /internet \(.*normal for games, file sharing/);
+    }
+  }
+  const home = read(WIN_OPEN, WIN_WEB, win("0.0.0.0:445", "0.0.0.0:0", "LISTENING", 4), win("192.168.1.20:445", "192.168.1.7:51000", "ESTABLISHED", 4));
+  assert.equal(home.verdict, "clear", "a computer at home");
+});
+
+test("a computer that shows only its name is yellow, because the name does not say where it is", () => {
+  const desktop = read(win("0.0.0.0:ms-wbt-server", "OLGA-PC:0", "LISTENING"), win("192.168.1.20:ms-wbt-server", "OLGA-LAPTOP:61022", "ESTABLISHED"));
+  assert.deepEqual([desktop.verdict, finding(desktop, "inbound-3389").severity], ["review", "medium"]);
+  for (const name of ["joes-laptop", "laptop.fritz.box"]) {
+    const login = read(scan(row("SESSION", `joe pts/0 2026-12-22 18:58 (${name})`)));
+    assert.deepEqual([login.verdict, finding(login, "unix-session").severity], ["review", "medium"], name);
+  }
+});
+
+test("Autodesk is not ToDesk", () => {
+  const program = (name) => read(scan(row("CONN", "TCP", "192.168.1.20", "50500", "142.250.80.46", "443", "Established", "61", name, `C:\\Program Files\\${name}`)));
+  assert.equal(program("AutodeskDesktopApp.exe").verdict, "clear");
+  assert.deepEqual(program("ToDesk_Service.exe").ids, ["tool-ToDesk"]);
+});
+
 // ---- the report is in another language or form
 
 test("translated Windows: open ports and connections are read", () => {
@@ -143,7 +172,8 @@ test("port names instead of numbers", () => {
   };
   for (const [name, lines] of Object.entries(people)) {
     const result = read(...lines);
-    assert.equal(result.verdict, "alert", name);
+    // Windows shortens names from the internet to one word, so "somewhere" can be next door too.
+    assert.equal(result.verdict, name === "windows" ? "review" : "alert", name);
     assert.ok(result.ids.includes("inbound-22") && result.ids.includes("listen-SSH remote login"), name);
   }
   assert.match(finding(read(...people.windows), "inbound-22").detail, /^Another computer \(somewhere\)/);
@@ -190,6 +220,38 @@ test("other reports that do not show everything", () => {
   notClear(read(scan("CONN\tTCP\t192.168.1.20\t33")), "lines");
   notClear(read(scan(win("0.0.0.0:3389", "0.0.0.0:0", "LISTENING"))), "lines"); // netstat pasted under our report
   notClear(read("rapportd 501 anna 7u IPv4 0x1 0t0 TCP *:49152 (LISTEN)", "Safari 502 anna 7u IPv4 0x1 0t0 TCP 192.168.1.20:50000->142.250.80.46:443 (ESTABLISHED)"), "own-only");
+});
+
+test("our own report: every line that was changed on the way counts as not read", () => {
+  const live = row("CONN", "TCP", "192.168.1.20", "3389", OUTSIDE, "51822", "Established", "1320", "svchost.exe", "");
+  const changed = {
+    quoted: `> ${live}`, bullet: `• ${live}`, indented: ` ${live}`, "other letters": live.replace("CONN", "Conn"),
+    "left out": "[... 41 lines left out ...]", "two lines in one": `INFO\tx\ty ${live}`,
+    "startup entry on two lines": `${row("AUTORUN", "HKCU", "Updater")}\npowershell -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoA`,
+    "login on two lines": `SESSION\tjoe pts/0 2026-12-22 18:58\n(${OUTSIDE})`,
+  };
+  for (const [name, lines] of Object.entries(changed)) {
+    const result = read(scan(lines));
+    assert.ok(result.gaps.includes("lines"), name);
+    notClear(result);
+  }
+  notClear(read(scan().split("\n").filter((line) => !line.startsWith("CONN")).join("\n")), "no-conns");
+  assert.equal(read(scan(row("SSHKEYS", "/home/anna/.ssh/authorized_keys", "1"), "", "  ")).verdict, "clear");
+  notClear(read(WIN_OPEN, WIN_WEB, "LocalAddress LocalPort RemoteAddress RemotePort State", `192.168.1.20   3389      ${OUTSIDE}   51822      Established`), "lines");
+});
+
+test("our scanner on a Mac or Linux without sudo does not see everything, on Windows it does", () => {
+  const report = (os, elevated) => read(scan(row("INFO", "elevated", elevated)).replace("os=windows", `os=${os}`).replace("Windows", { darwin: "macOS 26.1", linux: "Ubuntu 24.04" }[os] ?? "Windows"));
+  for (const os of ["darwin", "linux"]) {
+    notClear(report(os, "0"), "own-only");
+    assert.match(report(os, "0").text, /^For a full check, run our scanner again with sudo .*connections of the system and of other users are missing/);
+    assert.equal(report(os, "1").verdict, "clear");
+  }
+  assert.equal(report("windows", "0").verdict, "clear");
+});
+
+test("without an all clear, the next step comes first and the reasons after it", () => {
+  assert.match(read(WIN_WEB).text, /^For a full check, run our free scanner .* We found no remote access .* we do not know which doors are open/);
 });
 
 test("a finding stays first, and what is missing is still said", () => {

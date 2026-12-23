@@ -16,7 +16,7 @@ const GAP_TEXT: Record<Exclude<Gap, "unreadable" | "no-programs">, string> = {
   cut: "Its last line is missing, so a part of the report is probably missing too.",
   lines: "Some of its lines could not be read.",
   "port-names": "It shows some open doors by a name we do not know instead of a number.",
-  "own-only": "It was made without sudo, so it leaves out programs of the system and of other users.",
+  "own-only": "It was made without sudo, so connections of the system and of other users are missing.",
 };
 
 export function verdictText({ verdict, findings, gaps, format }: ScanResult): { title: string; text: string } {
@@ -24,9 +24,11 @@ export function verdictText({ verdict, findings, gaps, format }: ScanResult): { 
   const command = COMMAND[format];
   const full =
     format === "packetcheck"
-      ? "For a full check, run our scanner again and paste the whole report."
+      ? gaps.includes("own-only")
+        ? "For a full check, run our scanner again with sudo (curl -fsSL https://packetcheck.net/scan/packetcheck-scan.sh | sudo sh) and paste the whole report."
+        : "For a full check, run our scanner again and paste the whole report."
       : `For a full check, run our free scanner or paste everything that ${command} shows.`;
-  const partial = missing.length > 0 ? ` This report does not show everything. ${missing.join(" ")} ${full}` : "";
+  const partial = missing.length > 0 ? ` ${full} This report does not show everything. ${missing.join(" ")}` : "";
 
   if (verdict === "empty") {
     return gaps.includes("unreadable")
@@ -49,7 +51,7 @@ export function verdictText({ verdict, findings, gaps, format }: ScanResult): { 
     };
   }
   if (verdict === "review") {
-    return { title: "We can't say all clear", text: `We found no remote access in the lines we could read.${partial}` };
+    return { title: "We can't say all clear", text: `${full} We found no remote access in the lines we could read, but this report does not show everything. ${missing.join(" ")}` };
   }
   return {
     title: "No remote access spotted",

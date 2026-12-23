@@ -59,7 +59,7 @@ export type Gap =
   | "cut" // our scanner's last line is missing
   | "lines" // some lines look like connections but could not be read
   | "port-names" // an open port has a name we do not know instead of a number
-  | "own-only" // lsof without sudo: programs of the system and of other users are missing
+  | "own-only" // made on a Mac or Linux without sudo: programs of the system and of other users are missing
   | "no-programs"; // no program names: does not change the verdict, only its text
 
 // Ports a remote-control tool or remote-access trojan typically listens on.
@@ -163,7 +163,7 @@ const TOOLS: Array<[RegExp, ToolInfo]> = [
   [/ultraviewer|ultraviewer_service/i, { name: "UltraViewer", severity: "high", kind: "remote" }],
   [/hoptodesk/i, { name: "HopToDesk", severity: "medium", kind: "remote" }],
   [/aeroadmin/i, { name: "AeroAdmin", severity: "high", kind: "remote" }],
-  [/todesk/i, { name: "ToDesk", severity: "medium", kind: "remote" }],
+  [/\btodesk/i, { name: "ToDesk", severity: "medium", kind: "remote" }], // not Autodesk
   [/iperius/i, { name: "Iperius Remote", severity: "medium", kind: "remote" }],
   [/getscreen/i, { name: "Getscreen.me", severity: "medium", kind: "remote" }],
   [/quickassist/i, { name: "Microsoft Quick Assist", severity: "medium", kind: "remote" }],
@@ -187,9 +187,12 @@ export function isPrivate(addr?: string): boolean {
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(a)) return true;
   if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a)) return true; // carrier-grade NAT
   if (/^f[cd][0-9a-f]{2}:/i.test(a) || /^fe80:/i.test(a)) return true;
-  if (/\.(local|lan|home|internal|localdomain)$/i.test(a)) return true; // names, without -n
+  if (/\.(local|lan|home|internal|localdomain|fritz\.box|home\.arpa)$/i.test(a)) return true; // names, without -n
   return false;
 }
+
+/** A name without a dot, like OLGA-LAPTOP. Windows also shortens names from the internet to this, so it can be anywhere. */
+const isBareName = (addr: string) => !/[.:]/.test(addr);
 
 function isLoopback(addr?: string): boolean {
   if (!addr) return false;
@@ -227,6 +230,8 @@ function roleOf(state: string, remote: string, pid?: string): { kind: "listen" |
 
 /** A line that shows an address with a port, or starts like a connection, and is not UDP or an ended connection. */
 function looksLikeSocket(line: string): boolean {
+  // A table made by PowerShell has the ports in their own columns.
+  if (/\d\.\d{1,3}\s+\d{1,5}\s+\S{1,60}\s+\d{1,5}\s/.test(line)) return true;
   if (/\budp|^(raw|icmp?6?|unconn)/i.test(line) || line.split(/\s+/).some((word) => ENDED.test(stateWord(word)))) return false;
   return /^(tcp|listen|conn|estab)/i.test(line) || /(\d{1,3}(\.\d{1,3}){3}|\]|::[0-9a-f:]{0,40}|\*)[:.](\d{1,5}|\*)(\s|->|$)/i.test(line);
 }
@@ -248,6 +253,7 @@ type Extra = {
   sharing: string[];
   rdpPort?: number;
   complete?: boolean;
+  elevated?: boolean;
 };
 
 /** What parsing noticed about the text itself. */
@@ -260,6 +266,7 @@ function emptyExtra(): Extra {
 function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: Notes): string | undefined {
   let os: string | undefined;
   for (const raw of text.split(/\r?\n/)) {
+    if (/\S\s+(LISTEN|CONN)\s+TCP\s/.test(raw)) notes.unread++; // two lines became one
     // Mail and chat programs turn the tabs into spaces.
     const f = raw.includes("\t") ? raw.split("\t") : raw.trim().split(/\s+/);
     const rest = (n: number) => f.slice(n).join(" ");
@@ -268,6 +275,7 @@ function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: 
       case "INFO":
         if (f[1] === "os") os = rest(2);
         if (f[1] === "seconds") extra.complete = true;
+        if (f[1] === "elevated") extra.elevated = f[2] === "1";
         break;
       case "LISTEN":
         if (!isPort(3)) { notes.unread++; break; }
@@ -313,8 +321,10 @@ function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: 
         if (f[1] === "defender_realtime") extra.avRealtime = f[2] === "1";
         if (f[1] === "exclusion") extra.avExclusions.push(rest(2));
         break;
+      case "SSHKEYS":
+        break;
       default:
-        if (looksLikeSocket(raw.trim())) notes.unread++;
+        if (raw.trim() && !raw.startsWith("#")) notes.unread++;
     }
   }
   return os;
@@ -473,13 +483,27 @@ export function analyze(input: string): ScanResult {
   for (const c of conns) {
     if (!c.remoteAddr || isLoopback(c.remoteAddr) || isLoopback(c.localAddr)) continue;
     const inboundPort = portInfo(c.localPort);
-    if (!inboundPort) continue;
-    const outside = !isPrivate(c.remoteAddr);
-    // Without -n this can be a name, and Windows shows only its first part: then we do not know where it is.
+    const outside = !isPrivate(c.remoteAddr) && !isBareName(c.remoteAddr);
     const isName = !/^[\d.]+$|:/.test(c.remoteAddr);
     const who = isName ? "Another computer" : outside ? "An address on the internet" : "Another device on your local network";
-    const login = LOGIN_NAMES.includes(inboundPort.name);
     const seenOpen = listenPorts.has(c.localPort);
+    if (!inboundPort) {
+      if (!seenOpen || isPrivate(c.remoteAddr) || /^SYN/i.test(c.state ?? "")) continue;
+      add(
+        {
+          id: `visitor-${c.localPort}`,
+          severity: "medium",
+          title: `Another computer is connected to port ${c.localPort} of this one`,
+          detail: `${who} (${c.remoteAddr}) is connected to a port that is open on this computer. That is normal for games, file sharing or a server of your own. But someone who controls this computer can use an open port in the same way.`,
+          action: c.process
+            ? `If you do not know the program ${c.process}, disconnect from the internet and run a full antivirus scan.`
+            : "Find out which program uses this port: our free scanner shows its name. If you do not know the program, run a full antivirus scan.",
+        },
+        fmtSocket(c),
+      );
+      continue;
+    }
+    const login = LOGIN_NAMES.includes(inboundPort.name);
     if (!login && seenOpen) continue; // rule 2 has it
     if (!seenOpen || c.unsure) {
       // No line says that this port is open (netstat -n, ss -tn, a part of a report), or the state is not clear.
@@ -712,9 +736,9 @@ export function analyze(input: string): ScanResult {
       add(
         {
           id: "unix-session",
-          severity: isPrivate(from[1]) ? "medium" : "high",
+          severity: isPrivate(from[1]) || isBareName(from[1]) ? "medium" : "high",
           title: "Someone is logged in from another address",
-          detail: `A login session comes from ${from[1]}.`,
+          detail: `A login session comes from ${from[1]}.${isBareName(from[1]) ? " The name alone does not show where that computer is." : ""}`,
           action: "If you do not recognise it, turn off Remote Login and change your password.",
         },
         s,
@@ -808,11 +832,14 @@ export function analyze(input: string): ScanResult {
   const gaps: Gap[] = [];
   if (format === "packetcheck" || sockets.length > 0) {
     if (listening.length === 0) gaps.push("no-listen");
-    if (conns.length === 0 && format !== "packetcheck") gaps.push("no-conns");
+    if (conns.length === 0) gaps.push("no-conns");
     if (format === "packetcheck" && !extra.complete) gaps.push("cut");
     if (notes.unread > 0) gaps.push("lines");
     if (notes.portNames.size > 0) gaps.push("port-names");
-    if (format === "lsof" && notes.users.size === 1 && !notes.users.has("root")) gaps.push("own-only");
+    const ownLsof = format === "lsof" && notes.users.size === 1 && !notes.users.has("root");
+    const system = `${text.match(/^#PACKETCHECK v\d+ os=(\w+)/m)?.[1] ?? ""} ${os ?? ""}`;
+    // Our scanner uses lsof on a Mac and on Linux. On Windows it sees every connection without administrator rights.
+    if (ownLsof || (extra.elevated === false && system.trim() && !/windows|microsoft/i.test(system))) gaps.push("own-only");
   } else if (text.trim()) gaps.push("unreadable");
   const readsAll = gaps.length === 0;
   if (sockets.length > 0 && !sockets.some((s) => s.process)) gaps.push("no-programs");
