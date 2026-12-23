@@ -354,7 +354,7 @@
 .pc-app__partial, .pc-app__error, .pc-app__notice { padding: 14px 18px; border-radius: var(--r-m); font-size: 1rem; line-height: 1.45; }
 .pc-app__partial { background: var(--sunk); color: var(--ink); margin-bottom: 12px; }
 .pc-app__error { background: var(--sunk); color: var(--ink); font-weight: 700; }
-.pc-app__notice { background: var(--ok-bg); color: var(--ink); margin-bottom: 24px; font-weight: 700; }
+.pc-app__notice { background: var(--sunk); color: var(--ink); margin-bottom: 24px; font-weight: 700; }
 .pc-app__hint { font-size: var(--step-small); color: var(--muted); }
 
 /* ---------- app ---------- */
