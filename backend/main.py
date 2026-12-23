@@ -1,8 +1,9 @@
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from utils import extract_ips, count_ipv6, coverage_text, check_ip_abuse, explain_ip_activity, explain_scan
+import repeats
 import json
 import os
 import jwt
@@ -216,6 +217,11 @@ def commit_usage(user_id: str, reserved: dict) -> dict:
         if not saved:
             print("Usage was not saved: the check was delivered without a charge", flush=True)
 
+    return _usage(left)
+
+
+def _usage(left: dict) -> dict:
+    """What the page shows as checks left."""
     return {
         "plan": left["plan"],
         "monthly_left": max(left["limit"] - left["count"], 0),
@@ -241,7 +247,7 @@ def one_check_at_a_time(user_id: str):
         if user_id in _running_checks:
             raise HTTPException(
                 status_code=409,
-                detail="You already have a check running. Wait for it to finish.",
+                detail=BUSY,
             )
         _running_checks.add(user_id)
     try:
@@ -251,8 +257,48 @@ def one_check_at_a_time(user_id: str):
             _running_checks.discard(user_id)
 
 
+BUSY = "You already have a check running. Wait for it to finish."
+
+
+def answer_once(user_id: str, kind: str, check_id: str | None, response: Response, run):
+    """
+    Run one check, or give the answer of the same check again without a charge (see repeats.py).
+
+    run() returns (body, usage), with usage None when nothing was charged. The X- headers it sets belong to
+    the answer. A page from before check numbers sends none; then every request is a check of its own.
+    """
+    def run_alone():
+        with one_check_at_a_time(user_id):
+            body, usage = run()
+        headers = {name: value for name, value in response.headers.items() if name.startswith("x-")}
+        return (body, usage, headers), usage is not None
+
+    if check_id is None:
+        (body, usage, _), _ = run_alone()
+        return body, usage
+    try:
+        (body, usage, headers), repeated = repeats.run_once((user_id, kind, check_id), run_alone)
+    except repeats.StillRunning:
+        raise HTTPException(status_code=409, detail=BUSY)
+    if repeated:
+        response.headers.update(headers)
+        # Another check may have been charged since, so say what is left now.
+        try:
+            metadata = _get_clerk_user_metadata(user_id)
+        except requests.RequestException:
+            metadata = {}
+        if metadata and usage:
+            usage = _usage(_allowance(metadata))
+    return body, usage
+
+
+# Made by the page for each press of the button. Random, it says nothing about the visitor.
+CHECK_ID = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
+
+
 class LogText(BaseModel):
     log_text: str
+    check_id: str | None = CHECK_ID
 
 
 @app.post("/analyze")
@@ -264,7 +310,7 @@ def analyze_log(log: LogText, response: Response, user_id: str = Depends(verify_
     with data. No addresses, a timeout or failed lookups cost nothing.
 
     Args:
-        log: Request body containing log_text field
+        log: Request body containing log_text and, from newer pages, check_id
         
     Returns:
         List of IP analysis results with ip, risk_score, reports (in the last 90
@@ -272,11 +318,15 @@ def analyze_log(log: LogText, response: Response, user_id: str = Depends(verify_
         X-Usage header holds what is left, as JSON. The X-Addresses header holds
         how many public IPv4 addresses the log has and how many were checked.
     """
-    with one_check_at_a_time(user_id):
-        return _run_log_check(log.log_text, response, user_id)
+    results, usage = answer_once(
+        user_id, "log", log.check_id, response, lambda: _run_log_check(log.log_text, response, user_id)
+    )
+    if usage:
+        response.headers["X-Usage"] = json.dumps(usage)
+    return results
 
 
-def _run_log_check(log_text: str, response: Response, user_id: str) -> list[dict]:
+def _run_log_check(log_text: str, response: Response, user_id: str) -> tuple[list[dict], dict | None]:
     reserved = reserve_usage(user_id)
 
     # Validate that ABUSE_IP_KEY is set
@@ -292,7 +342,7 @@ def _run_log_check(log_text: str, response: Response, user_id: str) -> list[dict
     response.headers["X-Addresses"] = json.dumps({"found": len(found), "checked": len(ips)})
     
     if not ips:
-        return []
+        return [], None
     
     results = []
     log_lines = log_text.splitlines()
@@ -346,9 +396,8 @@ def _run_log_check(log_text: str, response: Response, user_id: str) -> list[dict
     for row in bad[MAX_IP_EXPLANATIONS:]:
         row["ai_explanation"] = f"No AI explanation: only the {MAX_IP_EXPLANATIONS} highest scores in a log get one."
 
-    if any("error" not in row for row in results):
-        response.headers["X-Usage"] = json.dumps(commit_usage(user_id, reserved))
-    return results
+    charged = any("error" not in row for row in results)
+    return results, commit_usage(user_id, reserved) if charged else None
 
 
 class LocalFinding(BaseModel):
@@ -363,10 +412,11 @@ class ScanRequest(BaseModel):
     local_findings: list[LocalFinding] = []
     local_verdict: str = ""
     report_cut: bool = False  # the sender already left out the end of a long report
+    check_id: str | None = CHECK_ID
 
 
 @app.post("/scan")
-def scan_report(req: ScanRequest, user_id: str = Depends(verify_clerk_token)):
+def scan_report(req: ScanRequest, response: Response, user_id: str = Depends(verify_clerk_token)):
     """
     AI second opinion on a remote-access scan.
 
@@ -381,11 +431,15 @@ def scan_report(req: ScanRequest, user_id: str = Depends(verify_clerk_token)):
     report_cut = req.report_cut or len(report) > MAX_SCAN_CHARS
     report = report[:MAX_SCAN_CHARS]
 
-    with one_check_at_a_time(user_id):
-        return _run_scan(report, req.local_findings, user_id, report_cut)
+    opinion, usage = answer_once(
+        user_id, "scan", req.check_id, response, lambda: _run_scan(report, req.local_findings, user_id, report_cut)
+    )
+    return {**opinion, "usage": usage}
 
 
-def _run_scan(report: str, local_findings: list[LocalFinding], user_id: str, report_cut: bool = False) -> dict:
+def _run_scan(
+    report: str, local_findings: list[LocalFinding], user_id: str, report_cut: bool = False
+) -> tuple[dict, dict]:
     reserved = reserve_usage(user_id)
 
     ip_reputation = []
@@ -431,14 +485,13 @@ def _run_scan(report: str, local_findings: list[LocalFinding], user_id: str, rep
         "ip_reputation": ip_reputation,
         "lookups": lookups,
         "report_cut": report_cut,
-        "usage": usage,
-    }
+    }, usage
 
 
 @app.get("/")
 async def root():
-    """Health check endpoint."""
-    return {"message": "PacketCheck API is running"}
+    """Health check. "repeat_minutes" tells the page that a check number is charged once, and for how long."""
+    return {"message": "PacketCheck API is running", "repeat_minutes": repeats.KEEP_ANSWER_SECONDS // 60}
 
 
 @app.get("/auth-check")

@@ -106,7 +106,9 @@ export default function DocsPage() {
           <h2 id="api-title">API</h2>
           <p className="pc-docs__lead">
             Both endpoints need <code>Authorization: Bearer &lt;Clerk session token&gt;</code> and use one AI
-            check each. {CHARGE_RULE} An account can have one check running; a second one gets a 409 answer.
+            check each. {CHARGE_RULE} An account can have one check running; a second one gets a 409 answer. Add your own random <code>check_id</code> (8 to
+            64 letters, digits or dashes) and sending the same check again within 10 minutes gives the same answer
+            without using a second one.
           </p>
           <div className="pc-docs__api">
             <div>

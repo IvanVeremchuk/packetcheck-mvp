@@ -2,12 +2,17 @@
 // starts it again on the next request. So a check first waits until the backend answers, and only then
 // sends the report. When it never answers, nothing was sent and nothing can be charged.
 
-/** What a visitor reads when a check fails. "retry" says whether trying again makes sense. */
+/**
+ * What a visitor reads when a check fails. "retry" says whether trying again makes sense, "lost" that the
+ * check may have been charged although no answer came.
+ */
 export class CheckError extends Error {
   retry: boolean;
-  constructor(message: string, retry = true) {
+  lost: boolean;
+  constructor(message: string, retry = true, lost = false) {
     super(message);
     this.retry = retry;
+    this.lost = lost;
   }
 }
 
@@ -20,6 +25,11 @@ export const WAITING_TEXT = {
 export const NOT_STARTED = "The checker did not start. Nothing was sent and you were not charged. Please try again.";
 export const CONNECTION_LOST =
   "The connection was lost before the answer arrived. The check may have been used: look at the number of checks left before you try again.";
+/** Only said when the backend has told us that it keeps answers, so an older one never makes this untrue. */
+export const connectionLost = (minutes: number) =>
+  minutes > 0
+    ? `The connection was lost before the answer arrived. Press Try again within ${minutes} minutes to get the answer to this check. It will not use a second one.`
+    : CONNECTION_LOST;
 export const SIGNED_OUT = "Your sign-in has ended. You were not charged. Sign in again to start the check.";
 export const CHECK_FAILED = "The check failed. You were not charged. Please try again.";
 
@@ -32,6 +42,37 @@ const TIMES = {
 };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** A check that was sent and has no answer yet: its number, and a fingerprint of what was sent. */
+type Unanswered = { number: string; print: string };
+const UNANSWERED_KEY = "pc-unanswered-check";
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+async function fingerprint(text: string) {
+  // Only on https and localhost. Without it every check simply gets a new number.
+  if (!crypto.subtle) return hex(crypto.getRandomValues(new Uint8Array(16)));
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+}
+
+/** Kept for this tab, so it also survives a reload. The report itself is never written down. */
+const unanswered = {
+  read(): Unanswered | null {
+    try {
+      return JSON.parse(sessionStorage.getItem(UNANSWERED_KEY) ?? "null");
+    } catch {
+      return null;
+    }
+  },
+  write(check: Unanswered | null) {
+    try {
+      if (check) sessionStorage.setItem(UNANSWERED_KEY, JSON.stringify(check));
+      else sessionStorage.removeItem(UNANSWERED_KEY);
+    } catch {
+      // no storage: the copy in memory still works until a reload
+    }
+  },
+};
 
 async function errorFrom(response: Response) {
   if (response.status === 401) return new CheckError(SIGNED_OUT, false);
@@ -49,6 +90,16 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
   const t = { ...TIMES, ...times };
   let answeredAt = -Infinity;
   let running: Promise<boolean> | null = null;
+  let repeatMinutes = 0; // how long the backend keeps an answer; an older backend does not say, so 0
+  let open: Unanswered | null = null;
+
+  /** A new number for every check, but the old one when the same thing is sent again without an answer. */
+  const numberFor = (print: string) => {
+    open ??= unanswered.read();
+    if (open?.print !== print) open = { number: hex(crypto.getRandomValues(new Uint8Array(16))), print };
+    unanswered.write(open);
+    return open.number;
+  };
 
   const isAwake = () => Date.now() - answeredAt < t.awake;
 
@@ -66,6 +117,7 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
         const answer = await response.json();
         if (!response.ok || typeof answer?.message !== "string") return false;
         answeredAt = Date.now();
+        repeatMinutes = Number(answer.repeat_minutes) || 0;
         return true;
       } catch {
         return false;
@@ -80,9 +132,10 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
     if (isAwake()) return true;
     const end = Date.now() + t.giveUp;
     const timers = [setTimeout(onWait, t.starting, "starting"), setTimeout(onWait, t.late, "late")];
+    const timeIsUp = new Promise<boolean>((resolve) => timers.push(setTimeout(resolve, t.giveUp, false)));
     try {
       while (Date.now() < end) {
-        if (await Promise.race([knock(), sleep(end - Date.now()).then(() => false)])) return true;
+        if (await Promise.race([knock(), timeIsUp])) return true;
         await sleep(Math.min(t.pause, Math.max(end - Date.now(), 0)));
       }
       return false;
@@ -99,7 +152,7 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
     },
 
     /** Runs one check. Throws a CheckError with a sentence for the visitor. */
-    async check(path: string, body: unknown, getToken: () => Promise<string | null>, onWait: (waiting: Waiting) => void) {
+    async check(path: string, body: object, getToken: () => Promise<string | null>, onWait: (waiting: Waiting) => void) {
       if (!(await untilAwake(onWait))) throw new CheckError(NOT_STARTED);
       // Asked for only now: a sign-in token lives about a minute, less than the backend may need to start.
       let token: string | null;
@@ -110,23 +163,30 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
       }
       if (!token) throw new CheckError(SIGNED_OUT, false);
 
+      // The backend charges one number once, so a check that is sent twice costs one.
+      const number = numberFor(await fingerprint(path + JSON.stringify(body)));
+      const lost = () => new CheckError(connectionLost(repeatMinutes), true, true);
+
       let response: Response;
       try {
         response = await fetch(`${url}${path}`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, check_id: number }),
         });
       } catch {
         answeredAt = -Infinity;
-        throw new CheckError(CONNECTION_LOST);
+        throw lost();
       }
       answeredAt = Date.now();
       if (!response.ok) throw await errorFrom(response);
       try {
-        return { data: await response.json(), headers: response.headers };
+        const data = await response.json();
+        open = null;
+        unanswered.write(null);
+        return { data, headers: response.headers };
       } catch {
-        throw new CheckError(CONNECTION_LOST);
+        throw lost();
       }
     },
   };

@@ -11,8 +11,8 @@ import {
   addressSummary, CHARGE_RULE, cutSummary, IPV4_ONLY, lookupSummary, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES,
   type AddressCount, type Lookups,
 } from "@/lib/checks";
-import { backend, CheckError, CONNECTION_LOST, WAITING_TEXT, type Waiting } from "@/lib/backend";
-import { creditsLeft } from "@/lib/credits";
+import { backend, CheckError, WAITING_TEXT, type Waiting } from "@/lib/backend";
+import { checksLeft, countAgain, type ChecksLeft } from "@/lib/credits";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import SubscribeButton from "@/components/SubscribeButton";
@@ -38,9 +38,6 @@ type Opinion = {
   lookups?: Lookups;
   usage?: { plan: string; monthly_left: number; credits: number };
 };
-
-const FREE_MONTHLY = 3;
-const PRO_MONTHLY = 150;
 
 async function readError(response: Response, fallback: string) {
   const body = await response.text();
@@ -85,12 +82,8 @@ export default function AppPage() {
 
   const meta = (user?.publicMetadata ?? {}) as Record<string, unknown>;
   const plan = typeof meta.plan === "string" ? meta.plan : "free";
-  const thisMonth = new Date().toISOString().slice(0, 7);
-  const used = meta.analyses_month === thisMonth ? Number(meta.analyses_count ?? 0) : 0;
-  const limit = plan === "pro" ? PRO_MONTHLY : FREE_MONTHLY;
-  const [usage, setUsage] = useState<{ monthly_left: number; credits: number } | null>(null);
-  const monthlyLeft = usage?.monthly_left ?? Math.max(limit - used, 0);
-  const credits = usage?.credits ?? creditsLeft(meta);
+  const [usage, setUsage] = useState<ChecksLeft | null>(null);
+  const { monthly_left: monthlyLeft, credits } = usage ?? checksLeft(meta);
 
   // The backend may be asleep: start it now, so it is ready when the visitor asks for a check.
   useEffect(() => {
@@ -99,16 +92,23 @@ export default function AppPage() {
   // Set while a check waits for the backend to start.
   const [waiting, setWaiting] = useState<Waiting>(null);
   const freshToken = useCallback(() => getToken({ skipCache: true }), [getToken]);
-  // After a lost connection nobody knows if the check was charged: read the account again.
-  const readAccountAgain = useCallback(async (error: unknown) => {
-    if (!(error instanceof CheckError) || error.message !== CONNECTION_LOST) return;
-    try {
-      await user?.reload();
-      setUsage(null);
-    } catch {
-      // still offline
-    }
-  }, [user]);
+  // After a lost connection the check may still be charged: keep the "checks left" line right.
+  const [counting, setCounting] = useState(false);
+  const countRound = useRef(0);
+  const stopCounting = useCallback(() => {
+    countRound.current += 1;
+    setCounting(false);
+  }, []);
+  useEffect(() => stopCounting, [stopCounting]);
+  const countIfLost = useCallback(async (error: unknown) => {
+    if (!user || !(error instanceof CheckError) || !error.lost) return;
+    const round = ++countRound.current;
+    const stopped = () => countRound.current !== round;
+    setCounting(true);
+    const read = async () => (await user.reload()).publicMetadata as Record<string, unknown>;
+    await countAgain({ monthly_left: monthlyLeft, credits }, read, setUsage, stopped);
+    if (!stopped()) setCounting(false);
+  }, [user, monthlyLeft, credits]);
 
   // ---- remote-access scan
   const [report, setReport] = useState("");
@@ -155,6 +155,7 @@ export default function AppPage() {
     setAsking(true);
     setScanError(null);
     setOpinion(null);
+    stopCounting();
     try {
       posthog.capture("scan_ai_started", { local_verdict: local.verdict, findings: local.findings.length });
       const condensed = condenseForAI(report);
@@ -177,13 +178,13 @@ export default function AppPage() {
     } catch (error) {
       const failed = failure(error);
       setScanError(failed);
-      void readAccountAgain(error);
+      void countIfLost(error);
       posthog.capture("scan_ai_failed", { message: failed.text });
     } finally {
       inFlight.current = false;
       setAsking(false);
     }
-  }, [freshToken, isSignedIn, local, readAccountAgain, report]);
+  }, [countIfLost, freshToken, isSignedIn, local, report, stopCounting]);
 
   // Arrived from the home page's "Get the AI second opinion" button: that click already
   // asked for it, so run it once here instead of showing the same button again. Decided once, on
@@ -219,6 +220,7 @@ export default function AppPage() {
     setLogError(null);
     setLogNotice(null);
     setAddresses(null);
+    stopCounting();
     setResults([]);
     try {
       posthog.capture("analysis_started");
@@ -236,7 +238,7 @@ export default function AppPage() {
     } catch (error) {
       const failed = failure(error);
       setLogError(failed);
-      void readAccountAgain(error);
+      void countIfLost(error);
       posthog.capture("analysis_failed", { message: failed.text });
     } finally {
       setLoading(false);
@@ -279,6 +281,7 @@ export default function AppPage() {
             <p className="pc-app__usage">
               {plan === "pro" ? "Pro" : "Free"} plan · {monthlyLeft} AI check{monthlyLeft === 1 ? "" : "s"} left this month
               {credits > 0 ? ` · ${credits} pack credit${credits === 1 ? "" : "s"}` : ""}
+              {counting ? " · looking if the lost check was counted…" : ""}
               {plan === "pro" ? (
                 <>
                   {" · "}

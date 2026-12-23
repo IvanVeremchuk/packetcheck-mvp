@@ -40,6 +40,12 @@ kept in the memory of one server process, so run the backend as a single process
 instance). With more, each would allow one check, and checks sent at once could share a charge again; that
 would need a lock they all share, such as Redis.
 
+One number, one charge: the page sends a random `check_id` with each check. The same number from the same account
+is run and charged once; a repeat waits for the first run or gets its answer again (`repeats.py`). Charged
+answers are kept for 10 minutes, in the memory of this process only. A restart forgets them: a check it stops was
+not charged and can be sent again, but one that was charged just before has no answer left, and sending it again
+is a new check. `GET /` says `repeat_minutes`, so the site promises this only when the backend can do it.
+
 Endpoints:
 - `POST /analyze`: IP reputation for a server log. Looks up the first 12 public IPv4 addresses
   (`MAX_IP_LOOKUPS`) and explains the 3 highest scores over 50 with AI (`MAX_IP_EXPLANATIONS`), both in
