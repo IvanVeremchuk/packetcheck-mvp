@@ -36,6 +36,9 @@ export function CopyButton({ text, onCopied }: { text: string; onCopied?: () => 
 
 const noSubscribe = () => () => {};
 
+// The scripts are for computers. A phone cannot run them, so it gets one plain sentence instead of a dead end.
+const onPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
 // Reads the visitor's own connection to this page (client only; null while rendering on the server).
 function readSelf(): string {
   const secure = window.location.protocol === "https:";
@@ -45,6 +48,7 @@ function readSelf(): string {
 export default function ScanLauncher() {
   const detectedOS = useSyncExternalStore(noSubscribe, detectOS, () => null);
   const selfRaw = useSyncExternalStore(noSubscribe, readSelf, () => null);
+  const phone = useSyncExternalStore(noSubscribe, onPhone, () => false);
   const [picked, setPicked] = useState<OS | null>(null);
   const os: OS = picked ?? detectedOS ?? "windows";
   const detected = detectedOS !== null;
@@ -76,6 +80,13 @@ export default function ScanLauncher() {
         ))}
       </div>
 
+      {phone ? (
+        <p className="pc-launcher__phone">
+          <span>The scan runs on the computer you want to check, not on this phone. Open packetcheck.net on that computer.</span>
+          <a href="mailto:?subject=PacketCheck&body=https%3A%2F%2Fpacketcheck.net%2F">Email the address to myself</a>
+        </p>
+      ) : null}
+
       <ol className="pc-launcher__steps">
         <li>
           <span className="ui-muted">1. Download the scanner. It is plain text you can read first.</span>
@@ -85,7 +96,7 @@ export default function ScanLauncher() {
             download
             onClick={() => posthog.capture("scanner_downloaded", { os })}
           >
-            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M8 2v9m0 0 3.5-3.5M8 11 4.5 7.5M3 14h10" /></svg>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M8 2v9m0 0 3.5-3.5M8 11 4.5 7.5M3 14h10" /></svg>
             {s.file}
           </a>
         </li>

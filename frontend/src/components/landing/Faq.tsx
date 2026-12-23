@@ -1,6 +1,3 @@
-"use client";
-
-import { useState } from "react";
 import { CHARGE_RULE, IPV4_ONLY, MAX_ADDRESSES, MAX_EXPLANATIONS } from "@/lib/checks";
 import { PRICE_TEXT } from "@/lib/payments";
 
@@ -47,31 +44,24 @@ const QA: Array<{ q: string; a: string }> = [
   },
 ];
 
+// Plain open-and-close answers: every answer is in the page, so a search in the page finds it and it
+// works without JavaScript.
 export default function Faq() {
-  const [open, setOpen] = useState(0);
   return (
-    <section className="pc-section" aria-labelledby="faq-title">
+    <section className="pc-wrap pc-section" aria-labelledby="faq-title">
       <div className="pc-faq">
-        <ul className="pc-faq__list">
-          <li><h2 id="faq-title">Questions</h2></li>
+        <div className="pc-faq__head">
+          <h2 className="pc-h2" id="faq-title">Questions</h2>
+          <p>Is yours not here? Write to <a href="mailto:hello@packetcheck.net">hello@packetcheck.net</a>.</p>
+        </div>
+        <div className="pc-faq__list">
           {QA.map((item, i) => (
-            <li key={item.q}>
-              <button
-                type="button"
-                className="pc-faq__q"
-                aria-expanded={open === i}
-                aria-controls="faq-answer"
-                onClick={() => setOpen(i)}
-                onMouseEnter={() => setOpen(i)}
-                onFocus={() => setOpen(i)}
-              >
-                {item.q}
-              </button>
-              {open === i ? <p className="pc-faq__inline">{item.a}</p> : null}
-            </li>
+            <details key={item.q} className="pc-faq__item" open={i === 0}>
+              <summary>{item.q}</summary>
+              <p>{item.a}</p>
+            </details>
           ))}
-        </ul>
-        <p className="pc-faq__pane" id="faq-answer" key={open}>{QA[open].a}</p>
+        </div>
       </div>
     </section>
   );

@@ -33,62 +33,65 @@ export default function PasteChecker() {
   };
 
   return (
-    <section className="pc-split ph-no-capture" id="check" aria-labelledby="check-title">
-      <div className="pc-split__in">
-        <div className="pc-split__label">
-          <label htmlFor="pc-input">
-            {box.example ? "EXAMPLE LOG (not your computer): a Windows PC after a fake support call." : "Your report"}
-          </label>
-          <span>
-            {box.example ? (
-              <button type="button" onClick={closeExample}>Close the example</button>
-            ) : (
-              <>
-                <button type="button" onClick={() => setOwn("")}>Clear</button>
-                {" · "}
-                <button type="button" onClick={() => setBox((b) => ({ ...b, example: true }))}>
-                  Example log (not your computer)
-                </button>
-              </>
-            )}
-          </span>
-        </div>
-        <textarea
-          id="pc-input"
-          ref={input}
-          value={box.example ? SAMPLE_WINDOWS_NETSTAT : box.own}
-          readOnly={box.example}
-          onChange={(e) => setOwn(e.target.value)}
-          onPaste={(e) => {
-            // Only the shape of the result is recorded, never the pasted text.
-            const clip = e.clipboardData.getData("text");
-            const pasted = analyze(clip);
-            posthog.capture("paste_checked", { format: pasted.format, verdict: pasted.verdict, findings: pasted.findings.length });
-            if (box.example && clip) {
-              // Pasting over the example replaces it.
-              e.preventDefault();
-              setOwn(clip);
-            }
-          }}
-          spellCheck={false}
-          autoComplete="off"
-          placeholder={"Paste your log here.\n(The scanner copies it for you. You can also paste netstat -ano, ss -tunap or lsof -i output.)"}
-        />
-        <h2 className="pc-split__head" id="check-title">Paste it in.</h2>
+    <section className="pc-wrap pc-section ph-no-capture" aria-labelledby="check-title">
+      <div className="pc-section__head">
+        <h2 className="pc-h2" id="check-title">Paste it in. <span aria-hidden>Read it out.</span></h2>
       </div>
 
-      <div className="pc-split__out">
-        <div data-ui style={{ border: 0, background: "transparent", flex: 1, display: "flex", flexDirection: "column" }}>
+      <div className="pc-check__bench" id="check">
+        <div className="pc-check__in">
+          <div className="pc-check__label">
+            <label htmlFor="pc-input">
+              {box.example ? "EXAMPLE LOG (not your computer): a Windows PC after a fake support call." : "Your report"}
+            </label>
+            <span>
+              {box.example ? (
+                <button type="button" onClick={closeExample}>Close the example</button>
+              ) : (
+                <>
+                  <button type="button" onClick={() => setOwn("")}>Clear</button>
+                  <button type="button" onClick={() => setBox((b) => ({ ...b, example: true }))}>
+                    Example log (not your computer)
+                  </button>
+                </>
+              )}
+            </span>
+          </div>
+          <textarea
+            id="pc-input"
+            className="pc-paste"
+            ref={input}
+            value={box.example ? SAMPLE_WINDOWS_NETSTAT : box.own}
+            readOnly={box.example}
+            onChange={(e) => setOwn(e.target.value)}
+            onPaste={(e) => {
+              // Only the shape of the result is recorded, never the pasted text.
+              const clip = e.clipboardData.getData("text");
+              const pasted = analyze(clip);
+              posthog.capture("paste_checked", { format: pasted.format, verdict: pasted.verdict, findings: pasted.findings.length });
+              if (box.example && clip) {
+                // Pasting over the example replaces it.
+                e.preventDefault();
+                setOwn(clip);
+              }
+            }}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={"Paste your log here.\n(The scanner copies it for you. You can also paste netstat -ano, ss -tunap or lsof -i output.)"}
+          />
+        </div>
+
+        <div className="pc-check__out">
           <ScanResultView result={result} example={shown.example} />
-          <div className="pc-result__foot" style={{ marginTop: 16 }}>
-            <span>Checked in your browser. Nothing has been sent anywhere.</span>
+          <div className="pc-check__foot">
+            <span className="pc-private">Checked in your browser. Nothing has been sent anywhere.</span>
             {box.example || shown.example ? (
               <button type="button" className="pc-btn" onClick={closeExample}>
                 Close the example and paste my log
               </button>
             ) : result.verdict !== "empty" ? (
               <>
-                <span>The AI second opinion uses 1 check.</span>
+                <span className="ui-muted">The AI second opinion uses 1 check.</span>
                 <SignedIn>
                   <Link href={ASK_URL} className="pc-btn" onClick={() => stash(box.own)}>
                     Get the AI second opinion
@@ -105,7 +108,6 @@ export default function PasteChecker() {
             ) : null}
           </div>
         </div>
-        <h2 className="pc-split__head pc-split__head--out" aria-hidden>Read it out.</h2>
       </div>
     </section>
   );

@@ -1,80 +1,56 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
-type Part = { id: string; name: string; note: string; top: number };
+type Part = { id: string; name: string; note: string };
 
-const LEFT: Part[] = [
-  { id: "ports", name: "Open ports", note: "Programs waiting for someone to connect: RDP 3389, VNC 5900, AnyDesk 7070, backdoor ports like 4444.", top: 64 },
-  { id: "rdp", name: "Remote Desktop", note: "Whether RDP is on, whether its sign-in protection is off, and whether someone is in a session now.", top: 330 },
-  { id: "start", name: "Startup and tasks", note: "Anything set to come back after a restart: Run keys, startup folder, scheduled tasks, launch agents.", top: 560 },
+// In the order of the example report beside them.
+const PARTS: Part[] = [
+  { id: "ports", name: "Open ports", note: "Programs waiting for someone to connect: RDP 3389, VNC 5900, AnyDesk 7070, backdoor ports like 4444." },
+  { id: "conns", name: "Live connections", note: "Every internet address the computer is talking to right now, and the program behind each one." },
+  { id: "rdp", name: "Remote Desktop", note: "Whether RDP is on, whether its sign-in protection is off, and whether someone is in a session now." },
+  { id: "tools", name: "Remote-control apps", note: "TeamViewer, AnyDesk, ScreenConnect, NetSupport, Remote Utilities and dozens more, even after you deleted the app." },
+  { id: "start", name: "Startup and tasks", note: "Anything set to come back after a restart: Run keys, startup folder, scheduled tasks, launch agents." },
+  { id: "admins", name: "Admins and antivirus", note: "Who has admin rights, whether Defender is off, and folders it has been told to ignore." },
 ];
-const RIGHT: Part[] = [
-  { id: "conns", name: "Live connections", note: "Every internet address the computer is talking to right now, and the program behind each one.", top: 170 },
-  { id: "tools", name: "Remote-control apps", note: "TeamViewer, AnyDesk, ScreenConnect, NetSupport, Remote Utilities and dozens more, even after you deleted the app.", top: 440 },
-  { id: "admins", name: "Admins and antivirus", note: "Who has admin rights, whether Defender is off, and folders it has been told to ignore.", top: 660 },
-];
-
-function Note({ part, onFocus }: { part: Part; onFocus: (id: string | null) => void }) {
-  return (
-    <button
-      type="button"
-      className="pc-note"
-      data-part={part.id}
-      style={{ top: part.top }}
-      onMouseEnter={() => onFocus(part.id)}
-      onMouseLeave={() => onFocus(null)}
-      onFocus={() => onFocus(part.id)}
-      onBlur={() => onFocus(null)}
-      aria-describedby={`part-${part.id}`}
-    >
-      <strong>{part.name}</strong>
-      <span>{part.note}</span>
-    </button>
-  );
-}
 
 export default function ReadPanel() {
   const [focus, setFocus] = useState<string | null>(null);
   const cls = (id: string) => `pc-panel__part${focus === id ? " is-focus" : ""}`;
-  const plateRef = useRef<HTMLDivElement>(null);
-
-  // Line each note up with the first line of the panel part it explains.
-  useEffect(() => {
-    const plate = plateRef.current;
-    if (!plate) return;
-    const place = () => {
-      plate.querySelectorAll<HTMLElement>(".pc-note[data-part]").forEach((note) => {
-        const part = plate.querySelector<HTMLElement>(`#part-${note.dataset.part}`);
-        const box = note.parentElement;
-        if (!part || !box || getComputedStyle(note).position !== "absolute") return;
-        note.style.top = `${part.getBoundingClientRect().top - box.getBoundingClientRect().top + 12}px`;
-      });
-    };
-    place();
-    const ro = new ResizeObserver(place);
-    ro.observe(plate);
-    return () => ro.disconnect();
-  }, []);
 
   return (
-    <section className="pc-section" aria-labelledby="reads-title">
-      <div className="pc-plate" ref={plateRef}>
-        <div className="pc-plate__head">
-          <h2 className="pc-h2" id="reads-title">What the scan reads</h2>
-          <p>Six places a remote connection shows itself. This is an example report (not your computer).</p>
-        </div>
+    <section className="pc-wrap pc-section" aria-labelledby="reads-title">
+      <div className="pc-section__head">
+        <h2 className="pc-h2" id="reads-title">What the scan reads</h2>
+        <p>Six places a remote connection shows itself. This is an example report (not your computer).</p>
+      </div>
 
-        <div className="pc-plate__notes pc-plate__notes--left">
-          {LEFT.map((p) => <Note key={p.id} part={p} onFocus={setFocus} />)}
-        </div>
+      <div className="pc-reads">
+        <ul className="pc-reads__list">
+          {PARTS.map((part) => (
+            <li key={part.id}>
+              {/* Pointing at a place, or reaching it with the keyboard, shows where it is in the report. */}
+              <button
+                type="button"
+                className="pc-note"
+                aria-pressed={focus === part.id}
+                aria-describedby={`part-${part.id}`}
+                onMouseEnter={() => setFocus(part.id)}
+                onMouseLeave={() => setFocus(null)}
+                onFocus={() => setFocus(part.id)}
+                onBlur={() => setFocus(null)}
+              >
+                <strong>{part.name}</strong>
+                <span>{part.note}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
 
-        <div className="pc-plate__panel">
+        <figure className="pc-example">
+          <figcaption>Example, not your computer</figcaption>
           <div data-ui className="pc-panel" data-focus={focus ?? undefined}>
-            <div className="pc-panel__top">
-              <strong style={{ fontWeight: 500 }}>packetcheck-report.txt</strong>
-              <span className="ui-muted">Example, not your computer</span>
-            </div>
+            <div className="pc-panel__top">packetcheck-report.txt</div>
             <div className={cls("ports")} id="part-ports">
               <h3>Open ports</h3>
               <ul>
@@ -122,11 +98,7 @@ export default function ReadPanel() {
               </ul>
             </div>
           </div>
-        </div>
-
-        <div className="pc-plate__notes pc-plate__notes--right">
-          {RIGHT.map((p) => <Note key={p.id} part={p} onFocus={setFocus} />)}
-        </div>
+        </figure>
       </div>
     </section>
   );

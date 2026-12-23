@@ -40,7 +40,7 @@ const EXAMPLE = {
 export default function ScanResultView({ result, example = false }: { result: ScanResult; example?: boolean }) {
   const v = example ? EXAMPLE : VERDICT[result.verdict];
   return (
-    <div className="pc-result" aria-live="polite">
+    <div className="pc-result" aria-live="polite" data-example={example ? "" : undefined}>
       <div className={`pc-result__verdict pc-result__verdict--${example ? "empty" : result.verdict}`}>
         <strong>{v.title}</strong>
         <p>{v.text}</p>
