@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
+import Moves from "./Moves";
 
 export function Mark() {
   return (
@@ -41,6 +42,7 @@ export function SiteHeader({ current, account = true }: { current?: Page; accoun
   const here = (page: Page) => (current === page ? ("page" as const) : undefined);
   return (
     <header className="pc-top">
+      <Moves />
       <a className="pc-skip" href="#main">Skip to the content</a>
       <div className="pc-wrap pc-top__in">
         <Mark />

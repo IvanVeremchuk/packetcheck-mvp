@@ -43,6 +43,7 @@ export default async function GuidePage({ params }: Props) {
 
       <main id="main" className="pc-wrap pc-docs">
         <article className="pc-legal pc-guide">
+          <Link href="/guides" className="pc-back">All guides</Link>
           <h1>{guide.title}</h1>
           <p className="pc-legal__date">Updated {guide.updated}</p>
           {guide.body}

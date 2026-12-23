@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import "./landing.css";
+import ThumbBar from "@/components/landing/ThumbBar";
 import ScanLauncher from "@/components/landing/ScanLauncher";
 import PasteChecker from "@/components/landing/PasteChecker";
 import ReadPanel from "@/components/landing/ReadPanel";
@@ -180,6 +181,7 @@ export default function Home() {
         </section>
       </main>
 
+      <ThumbBar />
       <Footer />
     </div>
   );

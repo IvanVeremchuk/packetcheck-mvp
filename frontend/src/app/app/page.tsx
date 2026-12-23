@@ -323,7 +323,7 @@ export default function AppPage() {
         ) : null}
 
         {tab === "scan" ? (
-          <div className="pc-app__grid ph-no-capture">
+          <div className="pc-app__grid ph-no-capture" key="scan" data-tab="scan">
             <section className="pc-app__in" aria-labelledby="report-label">
               <div className="pc-app__label">
                 <label id="report-label" htmlFor="report">Scanner report or netstat / ss / lsof output</label>
@@ -423,7 +423,7 @@ export default function AppPage() {
             </section>
           </div>
         ) : (
-          <div className="pc-app__grid ph-no-capture">
+          <div className="pc-app__grid ph-no-capture" key="logs" data-tab="logs">
             <section className="pc-app__in" aria-labelledby="logs-label">
               <div className="pc-app__label">
                 <label id="logs-label" htmlFor="logs">SSH, firewall or web server log</label>

@@ -87,7 +87,7 @@ export default function ScanLauncher() {
         </p>
       ) : null}
 
-      <ol className="pc-launcher__steps">
+      <ol className="pc-launcher__steps" key={os}>
         <li>
           <span className="ui-muted">1. Download the scanner. It is plain text you can read first.</span>
           <a
