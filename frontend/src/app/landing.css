@@ -354,6 +354,9 @@
   .pc-app__in { position: static; }
   .pc-app__tabs { min-width: 0; width: 100%; }
 }
+@media (max-width: 340px) {
+  .pc-opinion { padding: 16px 10px; }
+}
 
 /* ---------- docs and legal ---------- */
 .pc-docs { padding: 24px var(--margin) 0; display: grid; gap: clamp(72px, 9vw, 140px); }
