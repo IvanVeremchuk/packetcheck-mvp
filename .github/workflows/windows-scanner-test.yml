@@ -1,0 +1,44 @@
+# Runs the Windows scanner on GitHub's own Windows machines and checks its reports.
+# NEVER MERGE THIS BRANCH INTO MAIN: it is only a test and not a part of the site.
+# It starts only on the branch windows-scanner-test-live.
+# (The button "Run workflow" exists only for a file that is on main, so a push to the branch starts it.)
+name: Windows scanner test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-scanner-test-live]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    if: github.ref == 'refs/heads/windows-scanner-test-live'
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest and the newest Windows Server that GitHub has, and Windows 11.
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Run the scanner
+        shell: powershell
+        timeout-minutes: 18
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\windows-scanner-test\run.ps1
+
+      - name: Check the reports
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: node --no-warnings .github\windows-scanner-test\check.mjs C:\Users\Public\packetcheck-test
