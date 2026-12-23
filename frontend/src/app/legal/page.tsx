@@ -36,7 +36,8 @@ export default function LegalPage() {
             <li>
               Your report goes to our server and on to an AI model provider through OpenRouter to write the
               explanation. Before that, our checker takes out the connections between programs on your own
-              computer that it recognises (those to a remote-login port stay in).
+              computer that it recognises (those to a remote-login port stay in). A server log goes to our
+              server as you pasted it, and lines with badly rated addresses go on to the AI model provider.
             </li>
             <li>The public IP addresses in it are looked up on AbuseIPDB to check their reputation.</li>
             <li>
