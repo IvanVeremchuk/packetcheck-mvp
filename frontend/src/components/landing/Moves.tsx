@@ -26,7 +26,7 @@ function growFrom(from: Element, to: HTMLElement) {
   for (const running of to.getAnimations()) if (running.id === "pc-grow") running.cancel();
   const move = to.animate(
     [
-      { transformOrigin: origin, transform: "scale(0.94)", opacity: 0.35 },
+      { transformOrigin: origin, transform: "scale(0.9)", opacity: 0.25 },
       { transformOrigin: origin, transform: "none", opacity: 1 },
     ],
     { duration: 260, easing: EASE },
