@@ -13,7 +13,8 @@ const COMMAND: Partial<Record<SourceFormat, string>> = {
 const GAP_TEXT: Record<Exclude<Gap, "unreadable" | "no-programs" | "some-names">, string> = {
   "no-listen": "It has no lines about open doors (LISTEN), so we do not know which doors are open.",
   "no-conns": "It has no live connections, so we do not know if someone is connected right now.",
-  cut: "Its last line is missing, so a part of the report is probably missing too.",
+  cut: "Its first or last lines are missing, so a part of the report is probably missing too.",
+  "part-list": "The computer did not give its whole list of connections, so some may be missing.",
   lines: "Some of its lines could not be read.",
   "port-names": "It shows some open doors by a name we do not know instead of a number.",
   "own-only": "It was made without sudo, so connections of the system and of other users are missing.",
@@ -48,9 +49,17 @@ export function verdictText({ verdict, findings, gaps, format }: ScanResult): { 
     };
   }
   if (verdict === "review" && findings.some((finding) => finding.severity === "medium")) {
+    const doors = findings.some((finding) => finding.severity === "medium" && /^(listen|inbound|rdp|sharing|tool|relay|svc|unix|autorun-tool)-/.test(finding.id));
+    const others = findings.some((finding) => finding.severity === "medium" && !finding.id.startsWith("visitor-"));
+    if (findings.some((finding) => finding.id.startsWith("visitor-"))) {
+      return {
+        title: "Worth a closer look",
+        text: `Another computer is connected to this one. Check which program it is connected to.${others ? " Then look at the other yellow items." : ""}${partial}`,
+      };
+    }
     return {
       title: "Worth a closer look",
-      text: `Nothing clearly malicious, but some remote-access doors are open. Close the ones you don't use.${partial}`,
+      text: `Nothing clearly malicious, but ${doors ? "some remote-access doors are open. Close the ones you don't use." : "something is worth checking. Look at the yellow items."}${partial}`,
     };
   }
   if (verdict === "review") {
@@ -59,9 +68,9 @@ export function verdictText({ verdict, findings, gaps, format }: ScanResult): { 
   return {
     title: "No remote access spotted",
     text: gaps.includes("no-programs")
-      ? "No open remote-login doors or backdoor connections in this snapshot. It does not name the programs, so a remote-control app could still be running: our free scanner names them."
+      ? "No open remote-login doors or backdoor connections in this snapshot. It does not name the programs, so a remote-control app could still be running: our free scanner looks for those too."
       : `No open remote-login doors, remote-control tools or backdoor connections in this snapshot.${
-          gaps.includes("some-names") ? " Some open doors or connections belong to programs of the system or of another user: the scanner cannot name those without administrator rights." : ""
+          gaps.includes("some-names") ? " For some open doors or connections the scanner found no program name. Without administrator rights it cannot name programs of the system or of another user." : ""
         }`,
   };
 }

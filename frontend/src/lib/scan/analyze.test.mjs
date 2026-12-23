@@ -11,7 +11,7 @@ const WIN_OPEN = win("0.0.0.0:135", "0.0.0.0:0", "LISTENING", 1012);
 const WIN_WEB = win("192.168.1.20:50412", "142.250.80.46:443", "ESTABLISHED", 8840);
 const row = (...fields) => fields.join("\t");
 const scan = (...rows) => [
-  "#PACKETCHECK v1 os=windows date=2026-12-22T10:00:00", row("INFO", "os", "Windows"),
+  "#PACKETCHECK v1 os=windows date=2026-12-22T10:00:00", row("INFO", "os", "Windows"), row("INFO", "elevated", "0"),
   row("LISTEN", "TCP", "0.0.0.0", "135", "1012", "svchost.exe", ""),
   row("CONN", "TCP", "192.168.1.20", "50412", "142.250.80.46", "443", "Established", "8840", "chrome.exe", ""),
   ...rows, row("INFO", "seconds", "4.6"),
@@ -121,6 +121,8 @@ test("a stranger on an open port that is not on our list is yellow, in calm word
       assert.match(finding(result, `visitor-${port}`).detail, /internet \(.*normal for games, file sharing/);
     }
   }
+  const { text } = read(win("0.0.0.0:9999", "0.0.0.0:0", "LISTENING"), win("192.168.1.20:9999", `${OUTSIDE}:51822`, "ESTABLISHED"));
+  assert.equal(text, "Another computer is connected to this one. Check which program it is connected to.");
   const home = read(WIN_OPEN, WIN_WEB, win("0.0.0.0:445", "0.0.0.0:0", "LISTENING", 4), win("192.168.1.20:445", "192.168.1.7:51000", "ESTABLISHED", 4));
   assert.equal(home.verdict, "clear", "a computer at home");
 });
@@ -189,6 +191,7 @@ test("the way out through a tunnel, a service that only waits, and ordinary chat
 test("a backdoor port on a device in the same network is yellow and calm, on the internet red", () => {
   const to = (address) => finding(read(scan(row("CONN", "TCP", "192.168.1.20", "50500", address, "4444", "Established", "61", "abc.exe", ""))), "badport-4444");
   assert.equal(to("192.168.1.9").severity, "medium");
+  assert.match(read(scan(row("CONN", "TCP", "192.168.1.20", "50500", "192.168.1.9", "4444", "Established", "61", "abc.exe", ""))).text, /something is worth checking/);
   assert.match(to("192.168.1.9").detail, /this alone does not mean that something is wrong/);
   assert.equal(to(OUTSIDE).severity, "high");
   assert.equal(to("127.0.0.1"), undefined);
@@ -300,6 +303,7 @@ test("other reports that do not show everything", () => {
   notClear(read(WIN_OPEN), "no-conns");
   notClear(read("#PACKETCHECK v1 os=windows date=x"), "no-listen");
   notClear(read(scan().split("\n").slice(0, -1).join("\n")), "cut");
+  notClear(read(scan().split("\n").slice(3).join("\n")), "cut"); // copied without its first lines
   notClear(read(WIN_OPEN, WIN_WEB, `  TCP    192.168.1.20:3389    ${OUTSIDE}:51822`, "ESTABLISHED    1320"), "lines");
   notClear(read(scan("CONN\tTCP\t192.168.1.20\t33")), "lines");
   notClear(read(scan(win("0.0.0.0:3389", "0.0.0.0:0", "LISTENING"))), "lines"); // netstat pasted under our report
@@ -334,7 +338,7 @@ test("our scanner without administrator rights: green with one honest sentence, 
     assert.equal(report(os, "1").verdict, "clear");
     const newest = report(os, "0", all);
     assert.deepEqual([newest.verdict, newest.gaps, newest.title], ["clear", ["some-names"], "No remote access spotted"]);
-    assert.match(newest.text, /programs of the system or of another user: the scanner cannot name those without administrator rights/);
+    assert.match(newest.text, /Without administrator rights it cannot name programs of the system or of another user/);
     const visited = report(os, "0", [...all, row("CONN", "TCP", "192.168.1.20", "22", OUTSIDE, "51822", "ESTABLISHED", "", "?", "")]);
     assert.equal(visited.verdict, "alert");
     assert.match(finding(visited, "inbound-22").evidence[0], /^unknown program /);

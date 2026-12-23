@@ -56,11 +56,12 @@ export type Gap =
   | "unreadable" // there is text, but no connection or open port in it
   | "no-listen" // no open ports: made without -a, or only a part was pasted
   | "no-conns" // no live connections
-  | "cut" // our scanner's last line is missing
+  | "cut" // our scanner's first or last lines are missing
+  | "part-list" // our scanner did not get the whole list of connections from the system
   | "lines" // some lines look like connections but could not be read
   | "port-names" // an open port has a name we do not know instead of a number
   | "own-only" // lsof without sudo, or our old scanner: connections of the system and of other users are missing
-  | "some-names" // our scanner without administrator rights: does not change the verdict, only its text
+  | "some-names" // our scanner could not name every program: does not change the verdict, only its text
   | "no-programs"; // no program names: does not change the verdict, only its text
 
 // Ports a remote-control tool or remote-access trojan typically listens on.
@@ -535,7 +536,7 @@ export function analyze(input: string): ScanResult {
           detail: `${who} (${c.remoteAddr}) is connected to a port that is open on this computer. That is normal for games, file sharing or a server of your own. But someone who controls this computer can use an open port in the same way.`,
           action: c.process
             ? `If you do not know the program ${c.process}, disconnect from the internet and run a full antivirus scan.`
-            : `${format === "packetcheck" ? "The report could not name the program." : "Our free scanner can show which program that is."} If you do not know what this is, disconnect from the internet and run a full antivirus scan.`,
+            : `${format === "packetcheck" ? "The report could not name the program." : "Our free scanner shows the name of the program when it can."} If you do not know what this is, disconnect from the internet and run a full antivirus scan.`,
         },
         fmtSocket(c),
       );
@@ -951,17 +952,18 @@ export function analyze(input: string): ScanResult {
   if (format === "packetcheck" || sockets.length > 0) {
     if (listening.length === 0) gaps.push("no-listen");
     if (conns.length === 0) gaps.push("no-conns");
-    if (format === "packetcheck" && !extra.complete) gaps.push("cut");
+    if (format === "packetcheck" && (!extra.complete || extra.elevated === undefined)) gaps.push("cut");
+    if (extra.allConnections === false) gaps.push("part-list");
     if (notes.unread > 0) gaps.push("lines");
     if (notes.portNames.size > 0) gaps.push("port-names");
     const ownLsof = format === "lsof" && notes.users.size === 1 && !notes.users.has("root");
     const system = `${text.match(/^#PACKETCHECK v\d+ os=(\w+)/m)?.[1] ?? ""} ${os ?? ""}`;
     // On a Mac and on Linux, older versions of our scanner had only what lsof shows.
-    if (ownLsof || (extra.elevated === false && !extra.allConnections && system.trim() && !/windows|microsoft/i.test(system))) gaps.push("own-only");
+    if (ownLsof || (extra.elevated === false && extra.allConnections === undefined && system.trim() && !/windows|microsoft/i.test(system))) gaps.push("own-only");
   } else if (text.trim()) gaps.push("unreadable");
   const readsAll = gaps.length === 0;
   if (format === "packetcheck") {
-    if (extra.elevated === false && sockets.some((s) => !s.process)) gaps.push("some-names");
+    if (sockets.some((s) => !s.process)) gaps.push("some-names");
   } else if (sockets.length > 0 && !sockets.some((s) => s.process)) gaps.push("no-programs");
 
   const list = [...findings.values()].sort((a, b) => RANK[a.severity] - RANK[b.severity]);
