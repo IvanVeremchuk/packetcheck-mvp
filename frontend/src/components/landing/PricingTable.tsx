@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import SubscribeButton from "@/components/SubscribeButton";
+import { NOT_FOR_SALE, PAYMENTS_OPEN, PRICE_TEXT } from "@/lib/payments";
 
 type Plan = {
   id: "free" | "pack" | "pro";
@@ -20,7 +21,7 @@ const ROWS = [
   "Account",
 ];
 
-const PLANS: Plan[] = [
+const ALL_PLANS: Plan[] = [
   {
     id: "free",
     name: "Free",
@@ -44,6 +45,7 @@ const PLANS: Plan[] = [
     cells: ["Unlimited", "150 a month", "Included", "Uses the same 150", "Yes, cancel any time"],
   },
 ];
+const PLANS = PAYMENTS_OPEN ? ALL_PLANS : ALL_PLANS.filter((plan) => plan.id === "free");
 
 function Action({ plan }: { plan: Plan }) {
   if (plan.id === "free") {
@@ -64,7 +66,7 @@ export default function PricingTable({ headingLevel = 2 }: { headingLevel?: 1 | 
           <thead>
             <tr>
               <th scope="col">
-                <H className="pc-h2" id="pricing-title">Pay only for extra AI checks</H>
+                <H className="pc-h2" id="pricing-title">{PRICE_TEXT.heading}</H>
               </th>
               {PLANS.map((p) => (
                 <th key={p.id} scope="col" className={p.pick ? "is-pick" : undefined}>
@@ -98,7 +100,7 @@ export default function PricingTable({ headingLevel = 2 }: { headingLevel?: 1 | 
       </div>
 
       <div className="pc-plans-mobile">
-        <H className="pc-h2" style={{ marginBottom: 8 }}>Pay only for extra AI checks</H>
+        <H className="pc-h2" style={{ marginBottom: 8 }}>{PRICE_TEXT.heading}</H>
         {PLANS.map((p) => (
           <div key={p.id} className={`pc-pmob${p.pick ? " is-pick" : ""}`}>
             <h3>{p.name}, {p.price}{p.period ? ` ${p.period}` : ""}</h3>
@@ -115,12 +117,16 @@ export default function PricingTable({ headingLevel = 2 }: { headingLevel?: 1 | 
         ))}
       </div>
 
-      <p className="pc-pricing__why">
-        The scanner and the in-browser check cost us nothing to run, so they stay free. An AI check
-        costs us well under a cent in model and lookup fees; the price covers card fees, servers and
-        the time it takes to keep the rules current. A pack is the smallest payment that is worth the
-        card fee.
-      </p>
+      {PAYMENTS_OPEN ? (
+        <p className="pc-pricing__why">
+          The scanner and the in-browser check cost us nothing to run, so they stay free. An AI check
+          costs us well under a cent in model and lookup fees; the price covers card fees, servers and
+          the time it takes to keep the rules current. A pack is the smallest payment that is worth the
+          card fee.
+        </p>
+      ) : (
+        <p className="pc-pricing__why">{NOT_FOR_SALE}</p>
+      )}
     </section>
   );
 }

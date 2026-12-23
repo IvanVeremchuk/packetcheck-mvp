@@ -1,5 +1,7 @@
 // Schema.org data for search engines and AI answers. Keep every value true and in step with
 // the pricing table (PricingTable.tsx) and the contact address in Chrome.tsx.
+import { PAYMENTS_OPEN } from "@/lib/payments";
+
 const SITE = "https://packetcheck.net";
 
 const data = {
@@ -34,8 +36,12 @@ const data = {
       publisher: { "@id": `${SITE}/#org` },
       offers: [
         { "@type": "Offer", name: "Free (3 AI checks a month)", price: "0", priceCurrency: "USD" },
-        { "@type": "Offer", name: "Check pack (10 AI checks)", price: "3", priceCurrency: "USD" },
-        { "@type": "Offer", name: "Pro (150 AI checks a month)", price: "5", priceCurrency: "USD" },
+        ...(PAYMENTS_OPEN
+          ? [
+              { "@type": "Offer", name: "Check pack (10 AI checks)", price: "3", priceCurrency: "USD" },
+              { "@type": "Offer", name: "Pro (150 AI checks a month)", price: "5", priceCurrency: "USD" },
+            ]
+          : []),
       ],
     },
   ],

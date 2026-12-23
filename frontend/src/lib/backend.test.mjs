@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { before, beforeEach, mock, test } from "node:test";
 import { CONNECTION_LOST, createBackend, LeftPage, NOT_SENT, NOT_STARTED, SIGNED_OUT, TIMES as REAL, TRY_AGAIN, WAITING_TEXT } from "./backend.ts";
+import { NOT_FOR_SALE } from "./payments.ts";
 import { within } from "./within.test-helper.mjs";
 
 const SECOND = 50;
@@ -181,7 +182,8 @@ test("the real waiting times are the ones the sentences speak of", async () => {
 });
 
 test("no checks left: no button to try again", () =>
-  fails((_, r) => { r.statusCode = 403; r.end('{"detail":"You\'ve used this month\'s 3 AI checks."}'); }, { button: undefined }));
+  fails((_, r) => { r.statusCode = 403; r.end('{"detail":"You\'ve used this month\'s 3 AI checks."}'); },
+    { button: undefined, message: `You've used this month's 3 AI checks. ${NOT_FOR_SALE}` }));
 
 test("an ended sign-in is said in plain words", () =>
   fails((_, r) => { r.statusCode = 401; r.end('{"detail":"Invalid or expired token"}'); }, { message: SIGNED_OUT, button: undefined }));

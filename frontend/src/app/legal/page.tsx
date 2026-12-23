@@ -3,6 +3,7 @@ import "../landing.css";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
 import { CHARGE_RULE } from "@/lib/checks";
 import { pageMeta } from "@/lib/meta";
+import { PAYMENTS_OPEN } from "@/lib/payments";
 
 export const metadata = pageMeta({
   path: "/legal",
@@ -60,7 +61,11 @@ export default function LegalPage() {
           <h2>Accounts, payments and analytics</h2>
           <ul>
             <li>Sign-in is handled by Clerk, which stores your email address and login details.</li>
-            <li>Payments are handled by Stripe. We never see your card number.</li>
+            <li>
+              {PAYMENTS_OPEN
+                ? "Payments are handled by Stripe. We never see your card number."
+                : "Nothing is for sale yet, so we take no payments."}
+            </li>
             <li>
               We store your plan, how many checks you used this month and your remaining credits with
               your account.
@@ -75,8 +80,10 @@ export default function LegalPage() {
             what to do with the results.
           </p>
           <p>
-            {CHARGE_RULE} Pack credits do not expire. Pro renews
-            monthly until you cancel, and you keep it until the end of the period you paid for.
+            {CHARGE_RULE}{" "}
+            {PAYMENTS_OPEN
+              ? "Pack credits do not expire. Pro renews monthly until you cancel, and you keep it until the end of the period you paid for."
+              : "Credits or a plan you already have keep working."}
           </p>
           <p>
             Do not use the scanner on computers you are not allowed to inspect.

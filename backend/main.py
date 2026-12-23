@@ -176,10 +176,8 @@ def reserve_usage(user_id: str) -> dict:
     if allowance["source"] is None:
         raise HTTPException(
             status_code=403,
-            detail=(
-                f"You've used this month's {allowance['limit']} AI checks. "
-                "A 10-check pack is $3 and never expires."
-            ),
+            # The site adds if more checks can be bought (frontend/src/lib/payments.ts).
+            detail=f"You've used this month's {allowance['limit']} AI checks.",
         )
     return metadata
 

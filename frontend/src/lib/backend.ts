@@ -2,6 +2,8 @@
 // starts it again on the next request. So a check first waits until the backend answers, and only then
 // sends the report. When it never answers, nothing was sent and nothing can be charged.
 
+import { PRICE_TEXT } from "./payments.ts";
+
 export type Waiting = "starting" | "late" | null;
 
 export const WAITING_TEXT = {
@@ -187,8 +189,10 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
       if (!left?.aborted) setOpen(path, undefined);
       // An older backend answers a repeat with an error or an empty list.
       if (open && (!response.ok || answer.length === 0)) throw new CheckError(NO_ANSWER, START_NEW);
-      // 400 and 403: the same request would fail again. 409: the check that is running may be this visitor's own.
-      if (!response.ok) throw new CheckError(answer.detail, [400, 403, 409].includes(response.status) ? undefined : TRY_AGAIN);
+      // The backend says only that the month's checks are used up. If more can be bought is decided on this side.
+      if (response.status === 403) throw new CheckError(`${answer.detail} ${PRICE_TEXT.usedUp}`);
+      // 400: the same request would fail again. 409: the check that is running may be this visitor's own.
+      if (!response.ok) throw new CheckError(answer.detail, [400, 409].includes(response.status) ? undefined : TRY_AGAIN);
       return { data: answer, headers: response.headers, askedAt: open?.at };
     },
   };

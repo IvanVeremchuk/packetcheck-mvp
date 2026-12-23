@@ -17,6 +17,7 @@ import {
 import { checksLeft, countAgain, type ChecksLeft } from "@/lib/credits";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
+import { NOT_FOR_SALE, PAYMENTS_OPEN } from "@/lib/payments";
 import SubscribeButton from "@/components/SubscribeButton";
 import { Footer, Mark } from "@/components/landing/Chrome";
 import { REPORT_KEY } from "@/components/landing/PasteChecker";
@@ -42,17 +43,6 @@ type Opinion = {
   askedAt?: number; // only when the answer was asked for again
   usage?: { plan: string; monthly_left: number; credits: number };
 };
-
-async function readError(response: Response, fallback: string) {
-  const body = await response.text();
-  try {
-    const json = JSON.parse(body);
-    if (typeof json.detail === "string") return json.detail;
-  } catch {
-    // not JSON
-  }
-  return body || fallback;
-}
 
 // On a phone the button is often the last thing on the screen: bring the note under it into view.
 const intoView = (note: HTMLElement | null) => note?.scrollIntoView({ block: "nearest" });
@@ -266,19 +256,26 @@ export default function AppPage() {
 
   const reportCut = Boolean(opinion?.report_cut ?? sent?.cut);
   const lookups = opinion?.lookups ? lookupSummary(opinion.lookups, reportCut) : null;
-  const buyMore =
-    monthlyLeft <= 0 && credits <= 0 ? <SubscribeButton kind="pack" label="Buy 10 checks for $3" className="pc-btn" /> : null;
+  const buyMore = monthlyLeft > 0 || credits > 0 ? null : PAYMENTS_OPEN ? (
+    <SubscribeButton kind="pack" label="Buy 10 checks for $3" className="pc-btn" />
+  ) : (
+    <p className="pc-app__partial" style={{ margin: 0 }}>{NOT_FOR_SALE}</p>
+  );
+
+  const costHint = buyMore && !PAYMENTS_OPEN ? "" : `Uses 1 check. ${CHARGE_RULE}`;
 
   const [portalBusy, setPortalBusy] = useState(false);
+  const [portalError, setPortalError] = useState<string | null>(null);
   const openBillingPortal = async () => {
     setPortalBusy(true);
+    setPortalError(null);
     try {
       const response = await fetch("/api/billing-portal", { method: "POST" });
-      if (!response.ok) throw new Error(await readError(response, "Could not open billing."));
-      const data = (await response.json()) as { url?: string };
-      if (data.url) window.location.href = data.url;
-    } catch (error) {
-      alert(error instanceof Error ? error.message : "Could not open billing.");
+      if (response.status === 404) return setPortalError("There is no Stripe subscription for this account, so there is nothing to manage.");
+      if (!response.ok) throw new Error();
+      window.location.href = ((await response.json()) as { url: string }).url;
+    } catch {
+      setPortalError("Billing did not open. Please try again later.");
     } finally {
       setPortalBusy(false);
     }
@@ -312,6 +309,7 @@ export default function AppPage() {
                 </>
               ) : null}
             </p>
+            {portalError ? <p className="pc-app__error" role="alert">{portalError}</p> : null}
           </div>
           <div className="ui-tabs pc-app__tabs" data-ui role="tablist" aria-label="Check type">
             <button role="tab" type="button" className="ui-tab" aria-selected={tab === "scan"} onClick={() => setTab("scan")}>
@@ -359,7 +357,7 @@ export default function AppPage() {
                 )}
                 {asking && waiting ? <WaitingNote waiting={waiting} /> : null}
                 {asking ? null : <ProblemNote failed={scanError} openAt={open["/scan"]?.at} />}
-                {open["/scan"] ? null : <span className="pc-app__hint">Uses 1 check. {CHARGE_RULE}</span>}
+                {open["/scan"] || !costHint ? null : <span className="pc-app__hint">{costHint}</span>}
               </div>
             </section>
 
@@ -463,7 +461,7 @@ export default function AppPage() {
                 <span className="pc-app__hint">
                   {isLoaded && !isSignedIn
                     ? "You are signed out, so this log cannot be sent. Copy it first: the page clears when you sign in."
-                    : `The first ${MAX_ADDRESSES} public IPv4 addresses in the log are looked up on AbuseIPDB. IPv6 addresses are not checked. ${open["/analyze"] ? "" : `Uses 1 check. ${CHARGE_RULE}`}`}
+                    : `The first ${MAX_ADDRESSES} public IPv4 addresses in the log are looked up on AbuseIPDB. IPv6 addresses are not checked. ${open["/analyze"] ? "" : costHint}`}
                 </span>
               </div>
             </section>

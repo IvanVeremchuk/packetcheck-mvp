@@ -3,6 +3,9 @@
 Goal: cover running costs (AI tokens, IP lookups, card fees, hosting) with a margin, at a
 price an individual will pay without thinking twice.
 
+These are planned prices. Nothing is for sale until payments are opened: see "Opening payments" in
+`frontend/CONFIG.md`.
+
 ## The model
 
 | Plan | Price | What you get |
@@ -57,6 +60,7 @@ about $6 in tokens; the AbuseIPDB daily limit is the first thing you'll outgrow.
 
 - `FREE_MONTHLY_CHECKS` (backend, default 3) and `PRO_MONTHLY_CHECKS` (default 150)
 - `PACK_CREDITS` (frontend webhook, default 10) — keep in sync with the pricing table copy
+- `NEXT_PUBLIC_PAYMENTS_OPEN` (frontend, default closed): shows prices and buy buttons, opens the checkout
 - `STRIPE_PACK_PRICE_ID` — a one-time $3 price in Stripe
 - Failed AI checks are never charged (`reserve_usage` → `commit_usage` in `backend/main.py`)
 

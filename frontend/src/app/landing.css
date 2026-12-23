@@ -216,7 +216,7 @@
 .pc-ptable .is-pick .pc-btn { background: var(--bg); color: var(--ink); }
 .pc-ptable .is-pick .pc-btn:hover { background: #ffffff; }
 .pc-ptable tfoot td, .pc-ptable tfoot th { padding-bottom: 28px; }
-.pc-pricing__why { margin-top: 32px; max-width: 64ch; color: var(--muted); font-size: var(--step-small); }
+.pc .pc-pricing__why { margin-top: 32px; max-width: 64ch; color: var(--muted); font-size: var(--step-small); }
 .pc-plans-mobile { display: none; }
 
 /* faq: question index, one answer */

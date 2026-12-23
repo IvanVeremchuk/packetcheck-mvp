@@ -81,7 +81,7 @@ def test_free_checks_then_credits_then_blocked(account, client):
 
         r = scan(client)  # nothing left
         assert r.status_code == 403
-        assert "$3" in r.json()["detail"]
+        assert r.json()["detail"] == "You've used this month's 3 AI checks."  # prices are the site's business
 
 
 def test_monthly_count_resets_in_a_new_month(account, client):

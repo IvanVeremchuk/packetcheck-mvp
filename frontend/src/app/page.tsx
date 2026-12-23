@@ -8,6 +8,7 @@ import PricingTable from "@/components/landing/PricingTable";
 import Faq from "@/components/landing/Faq";
 import Reveal from "@/components/landing/Reveal";
 import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
+import { PRICE_TEXT } from "@/lib/payments";
 import StructuredData from "@/components/landing/StructuredData";
 
 // Title, description and preview come from the layout.
@@ -36,7 +37,7 @@ export default function Home() {
             <ul className="pc-hero__facts">
               <li>Windows, macOS, Linux</li>
               <li>Changes nothing</li>
-              <li>3 free AI checks a month, then $3 for 10 more</li>
+              <li>{PRICE_TEXT.fact}</li>
             </ul>
           </div>
         </div>

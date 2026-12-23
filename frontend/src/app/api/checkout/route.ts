@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { auth } from "@clerk/nextjs/server";
+import { PAYMENTS_CLOSED, PAYMENTS_OPEN } from "@/lib/payments";
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 // Monthly Pro subscription.
@@ -13,6 +14,8 @@ const stripe = stripeSecretKey
   : null;
 
 export async function POST(req: Request) {
+  if (!PAYMENTS_OPEN) return new Response(PAYMENTS_CLOSED, { status: 403 });
+
   const body = (await req.json().catch(() => ({}))) as { kind?: string };
   const kind = body.kind === "pack" ? "pack" : "pro";
   const priceId = kind === "pack" ? stripePackPriceId : stripePriceId;

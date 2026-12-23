@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import posthog from "posthog-js";
+import { PAYMENTS_OPEN } from "@/lib/payments";
 
 type Props = {
   label?: string;
@@ -12,9 +13,11 @@ type Props = {
 
 export default function SubscribeButton({ label = "Subscribe", className, kind = "pro" }: Props) {
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const handleCheckout = async () => {
     setLoading(true);
+    setFailed(false);
     try {
       posthog.capture("checkout_started", { source: "pricing", kind });
       const response = await fetch("/api/checkout", {
@@ -38,23 +41,29 @@ export default function SubscribeButton({ label = "Subscribe", className, kind =
         kind,
         message: error instanceof Error ? error.message : "Unknown error",
       });
-      alert(error instanceof Error ? error.message : "Checkout failed.");
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   };
 
+  if (!PAYMENTS_OPEN) return null;
   return (
-    <button
-      type="button"
-      onClick={handleCheckout}
-      disabled={loading}
-      className={
-        className ??
-        "w-full rounded-full bg-indigo-500 px-6 py-3 text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-indigo-300"
-      }
-    >
-      {loading ? "Opening checkout…" : label}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={handleCheckout}
+        disabled={loading}
+        className={
+          className ??
+          "w-full rounded-full bg-indigo-500 px-6 py-3 text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-indigo-300"
+        }
+      >
+        {loading ? "Opening checkout…" : label}
+      </button>
+      {failed ? (
+        <p className="pc-app__error" role="alert">The checkout did not open. Nothing was charged. Please try again later.</p>
+      ) : null}
+    </>
   );
 }
