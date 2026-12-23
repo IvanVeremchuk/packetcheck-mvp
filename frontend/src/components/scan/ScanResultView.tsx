@@ -1,4 +1,5 @@
 import type { ScanResult } from "@/lib/scan/analyze";
+import { verdictText } from "@/lib/scan/verdict";
 
 const FORMAT_LABEL: Record<ScanResult["format"], string> = {
   packetcheck: "PacketCheck report",
@@ -10,25 +11,6 @@ const FORMAT_LABEL: Record<ScanResult["format"], string> = {
   unknown: "unrecognised text",
 };
 
-const VERDICT: Record<ScanResult["verdict"], { title: string; text: string }> = {
-  alert: {
-    title: "Signs of remote access",
-    text: "At least one finding points to someone who can reach this computer. Read the red items first.",
-  },
-  review: {
-    title: "Worth a closer look",
-    text: "Nothing clearly malicious, but some remote-access doors are open. Close the ones you don't use.",
-  },
-  clear: {
-    title: "No remote access spotted",
-    text: "No open remote-login doors, remote-control tools or backdoor connections in this snapshot.",
-  },
-  empty: {
-    title: "Nothing to check yet",
-    text: "Paste the scanner report, or the output of netstat -ano, ss -tunap or lsof -i.",
-  },
-};
-
 const SEV_LABEL = { high: "High", medium: "Check", low: "Low", info: "Info" } as const;
 
 // Shown instead of the real verdict while the example log is open, so nobody reads it as their own result.
@@ -38,7 +20,7 @@ const EXAMPLE = {
 };
 
 export default function ScanResultView({ result, example = false }: { result: ScanResult; example?: boolean }) {
-  const v = example ? EXAMPLE : VERDICT[result.verdict];
+  const v = example ? EXAMPLE : verdictText(result);
   return (
     <div className="pc-result" aria-live="polite">
       <div className={`pc-result__verdict pc-result__verdict--${example ? "empty" : result.verdict}`}>

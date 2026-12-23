@@ -1,0 +1,60 @@
+import type { Gap, ScanResult, SourceFormat } from "./analyze.ts";
+
+// The words above the findings. "All clear" is said only about a report that shows everything the rules need.
+
+const COMMAND: Partial<Record<SourceFormat, string>> = {
+  "windows-netstat": "netstat -ano",
+  "macos-netstat": "netstat -an",
+  "linux-netstat": "sudo netstat -tunap",
+  ss: "sudo ss -tunap",
+  lsof: "sudo lsof -i -n -P",
+};
+
+const GAP_TEXT: Record<Exclude<Gap, "unreadable" | "no-programs">, string> = {
+  "no-listen": "It has no lines about open doors (LISTEN), so we do not know which doors are open.",
+  "no-conns": "It has no live connections, so we do not know if someone is connected right now.",
+  cut: "Its last line is missing, so a part of the report is probably missing too.",
+  lines: "Some of its lines could not be read.",
+  "port-names": "It shows some open doors by a name we do not know instead of a number.",
+  "own-only": "It was made without sudo, so it leaves out programs of the system and of other users.",
+};
+
+export function verdictText({ verdict, findings, gaps, format }: ScanResult): { title: string; text: string } {
+  const missing = gaps.flatMap((gap) => (gap === "unreadable" || gap === "no-programs" ? [] : GAP_TEXT[gap]));
+  const command = COMMAND[format];
+  const full =
+    format === "packetcheck"
+      ? "For a full check, run our scanner again and paste the whole report."
+      : `For a full check, run our free scanner or paste everything that ${command} shows.`;
+  const partial = missing.length > 0 ? ` This report does not show everything. ${missing.join(" ")} ${full}` : "";
+
+  if (verdict === "empty") {
+    return gaps.includes("unreadable")
+      ? {
+          title: "We could not read this",
+          text: "We found no connections or open doors that we can read in this text. That does not mean the computer is clean. Run our free scanner, or paste everything that netstat -ano (Windows), netstat -an (Mac) or ss -tunap (Linux) shows.",
+        }
+      : { title: "Nothing to check yet", text: "Paste the scanner report, or the output of netstat -ano, ss -tunap or lsof -i -n -P." };
+  }
+  if (verdict === "alert") {
+    return {
+      title: "Signs of remote access",
+      text: `At least one finding points to someone who can reach this computer. Read the red items first.${partial}`,
+    };
+  }
+  if (verdict === "review" && findings.some((finding) => finding.severity === "medium")) {
+    return {
+      title: "Worth a closer look",
+      text: `Nothing clearly malicious, but some remote-access doors are open. Close the ones you don't use.${partial}`,
+    };
+  }
+  if (verdict === "review") {
+    return { title: "We can't say all clear", text: `We found no remote access in the lines we could read.${partial}` };
+  }
+  return {
+    title: "No remote access spotted",
+    text: gaps.includes("no-programs")
+      ? "No open remote-login doors or backdoor connections in this snapshot. It does not name the programs, so a remote-control app could still be running: our free scanner names them."
+      : "No open remote-login doors, remote-control tools or backdoor connections in this snapshot.",
+  };
+}
