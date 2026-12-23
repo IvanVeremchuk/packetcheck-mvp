@@ -2,41 +2,30 @@
 // starts it again on the next request. So a check first waits until the backend answers, and only then
 // sends the report. When it never answers, nothing was sent and nothing can be charged.
 
-/**
- * What a visitor reads when a check fails. "retry" says whether trying again makes sense, "lost" that the
- * check may have been charged although no answer came.
- */
-export class CheckError extends Error {
-  retry: boolean;
-  lost: boolean;
-  constructor(message: string, retry = true, lost = false) {
-    super(message);
-    this.retry = retry;
-    this.lost = lost;
-  }
-}
-
 export type Waiting = "starting" | "late" | null;
 
 export const WAITING_TEXT = {
   starting: "Starting the checker. After a quiet time this can take about a minute.",
   late: "Still starting. This takes longer than usual, but we keep trying.",
 };
-export const NOT_STARTED = "The checker did not start. Nothing was sent and you were not charged. Please try again.";
+export const NOT_STARTED = "The checker did not start. Nothing was sent, so this try used no check. Please try again.";
+export const NOT_SENT = "The check could not start. Nothing was sent, so this try used no check. Please try again.";
+export const SIGNED_OUT = "Your sign-in has ended. Sign in again to go on.";
 export const CONNECTION_LOST =
-  "The connection was lost before the answer arrived. The check may have been used: look at the number of checks left before you try again.";
-/** Only said when the backend has told us that it keeps answers, so an older one never makes this untrue. */
-export const connectionLost = (minutes: number) =>
-  minutes > 0
-    ? `The connection was lost before the answer arrived. Press Try again within ${minutes} minutes to get the answer to this check. It will not use a second one.`
-    : CONNECTION_LOST;
-export const ANSWER_GONE =
-  "The answer to your last check is gone: the checker restarted or it was too long ago. That check may have been used. Look at the number of checks left, then press Try again to start a new check.";
-export const SIGNED_OUT = "Your sign-in has ended. You were not charged. Sign in again to start the check.";
-export const NOT_SENT = "The check could not start. Nothing was sent and you were not charged. Please try again.";
-/** The first try may have been charged, so a second try promises nothing about that. */
-const onRepeat = (text: string) =>
-  text.replace("Nothing was sent and you were not charged.", "Nothing was sent this time.").replace(" You were not charged.", "");
+  "The connection was lost before the answer arrived. The check may have been used. Press Try again to ask for its answer: that never uses another check.";
+export const NO_ANSWER =
+  "There is no answer for that check any more. It may have been used: look at the number of checks left. You can start a new check, which uses 1.";
+export const TRY_AGAIN = "Try again";
+export const START_NEW = "Start a new check (uses\u00a01)";
+
+/** What a visitor reads when a check fails, and what the button says then (nothing: its usual text). */
+export class CheckError extends Error {
+  button?: string;
+  constructor(message: string, button?: string) {
+    super(message);
+    this.button = button;
+  }
+}
 
 /** The visitor left the page before anything was sent. Nobody sees this. */
 export class LeftPage extends Error {}
@@ -52,61 +41,37 @@ export const TIMES = {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * A check that was sent and has no answer on screen yet: its number, a fingerprint of what was sent, which run
- * of the backend got it ("" for an older backend) and when.
+ * The checks that were sent and have no answer yet, one for each kind: the number and the time of the press.
+ * As long as a check is open, a press only asks for its answer. Kept for this tab, so it survives a reload.
  */
-type Unanswered = { number: string; print: string; server: string; at: number };
-const UNANSWERED_KEY = "pc-unanswered-check";
+export type OpenChecks = { [path: string]: { number: string; at: number } | undefined };
+const OPEN_KEY = "pc-open-checks";
+let inMemory: OpenChecks = {}; // for browsers without storage
 
-const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-
-async function fingerprint(text: string) {
-  // Only on https and localhost. Without it every check simply gets a new number.
-  if (!crypto.subtle) return hex(crypto.getRandomValues(new Uint8Array(16)));
-  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
-}
-
-/** Kept for this tab, so it also survives a reload. The report itself is never written down. */
-const unanswered = {
-  read(): Unanswered | null {
-    try {
-      return JSON.parse(sessionStorage.getItem(UNANSWERED_KEY) ?? "null");
-    } catch {
-      return null;
-    }
-  },
-  write(check: Unanswered | null) {
-    try {
-      if (check) sessionStorage.setItem(UNANSWERED_KEY, JSON.stringify(check));
-      else sessionStorage.removeItem(UNANSWERED_KEY);
-    } catch {
-      // no storage: the copy in memory still works until a reload
-    }
-  },
-};
-
-/** The reason our backend gives; it always gives one before a charge. Null for an error page of the host. */
-async function reasonFrom(response: Response) {
+export function openChecks(): OpenChecks {
   try {
-    const { detail } = await response.json();
-    return typeof detail === "string" ? detail : null;
+    return JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? "{}");
   } catch {
-    return null;
+    return inMemory;
   }
 }
+
+function setOpen(path: string, check: OpenChecks[string]) {
+  inMemory = { ...openChecks(), [path]: check };
+  try {
+    sessionStorage.setItem(OPEN_KEY, JSON.stringify(inMemory));
+  } catch {
+    // no storage
+  }
+}
+
+const randomNumber = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
   const t = { ...TIMES, ...times };
   let answeredAt = -Infinity;
   let running: Promise<boolean> | null = null;
-  let repeatMinutes = 0; // how long the backend keeps an answer; an older backend does not say, so 0
-  let server = "";
-  let open: Unanswered | null = null;
-
-  const remember = (check: Unanswered | null) => {
-    open = check;
-    unanswered.write(check);
-  };
 
   const isAwake = () => Date.now() - answeredAt < t.awake;
 
@@ -124,8 +89,6 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
         const answer = await response.json();
         if (!response.ok || typeof answer?.message !== "string") return false;
         answeredAt = Date.now();
-        repeatMinutes = Number(answer.repeat_minutes) || 0;
-        server = String(answer.server ?? "");
         return true;
       } catch {
         return false;
@@ -160,8 +123,9 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
     },
 
     /**
-     * Runs one check. Throws a CheckError with a sentence for the visitor, or LeftPage when "left" says that
-     * the page was closed before anything was sent.
+     * Runs one check, or only asks for the answer when a check of this kind is open. The backend never runs
+     * or charges anything for such a repeat. Throws a CheckError with a sentence for the visitor, or LeftPage
+     * when "left" says that the page was closed before anything was sent.
      */
     async check(
       path: string,
@@ -170,74 +134,44 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
       onWait: (waiting: Waiting) => void,
       left?: AbortSignal,
     ) {
-      // The same thing again while its answer never came: this is the same check, with the same number.
-      const print = await fingerprint(path + JSON.stringify(body));
-      open ??= unanswered.read();
-      const before = open?.print === print ? open : null;
-      const failed = (text: string, retry = true) => new CheckError(before ? onRepeat(text) : text, retry);
-
-      if (before) answeredAt = -Infinity; // ask again which run of the backend this is
+      const open = openChecks()[path];
+      const check = open ?? { number: randomNumber(), at: Date.now() };
       const awake = await untilAwake(onWait, left);
       if (left?.aborted) throw new LeftPage();
-      if (!awake) throw failed(NOT_STARTED);
-      if (before && (before.server !== server || (repeatMinutes > 0 && Date.now() - before.at > repeatMinutes * 60_000))) {
-        // Sending it now could charge a second time, so the visitor decides.
-        remember(null);
-        throw new CheckError(ANSWER_GONE, true, true);
-      }
-
+      if (!awake) throw new CheckError(NOT_STARTED, TRY_AGAIN);
       // Asked for only now: a sign-in token lives about a minute, less than the backend may need to start.
-      let token: string | null;
-      try {
-        token = await getToken();
-      } catch {
-        throw failed(NOT_SENT);
-      }
+      const token = await getToken().catch(() => undefined);
       if (left?.aborted) throw new LeftPage();
-      if (!token) throw failed(SIGNED_OUT, false);
+      if (token === undefined) throw new CheckError(NOT_SENT, TRY_AGAIN);
+      if (!token) throw new CheckError(SIGNED_OUT);
 
-      // The backend charges one number once, so a check that is sent twice costs one.
-      const sent = { number: before?.number ?? hex(crypto.getRandomValues(new Uint8Array(16))), print, server };
-      const stillOpen = () => remember({ ...sent, at: Date.now() });
-      const lost = () => {
-        stillOpen();
-        answeredAt = -Infinity;
-        return new CheckError(connectionLost(repeatMinutes), true, true);
-      };
-      stillOpen();
-
-      let response: Response;
+      setOpen(path, check);
+      let response: Response, answer;
       try {
         response = await fetch(`${url}${path}`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ ...body, check_id: sent.number }),
+          // Without a text even an older backend, which does not know "repeat", has nothing to run.
+          body: JSON.stringify({ ...(open ? { report_text: "", log_text: "", repeat: true } : body), check_id: check.number }),
         });
+        answer = await response.json();
+        // Our backend always gives a reason. This is an error page of the host, or the backend broke down.
+        if (!response.ok && typeof answer?.detail !== "string") throw new Error();
       } catch {
-        throw lost();
-      }
-      if (!response.ok) {
-        const reason = await reasonFrom(response);
-        // Without a reason from our backend nobody knows whether it was charged.
-        if (reason === null) throw lost();
-        answeredAt = Date.now();
-        if (response.status === 401) throw failed(SIGNED_OUT, false);
-        // Every other reason means that this number was not charged, except 409: it can still be running.
-        if (response.status !== 409) remember(null);
-        // 400 and 403: the same request would fail again.
-        throw new CheckError(reason, response.status !== 400 && response.status !== 403);
-      }
-      let data;
-      try {
-        data = await response.json();
-      } catch {
-        throw lost();
+        answeredAt = -Infinity;
+        throw new CheckError(CONNECTION_LOST, TRY_AGAIN);
       }
       answeredAt = Date.now();
-      // Nobody saw the answer when the page was left meanwhile: the same check can still get it.
-      if (left?.aborted) stillOpen();
-      else remember(null);
-      return { data, headers: response.headers };
+      if (response.status === 401) throw new CheckError(SIGNED_OUT);
+      if (response.status === 425) throw new CheckError(answer.detail, TRY_AGAIN); // still running
+
+      // Nobody sees the answer when the page was left meanwhile: then the check stays open.
+      if (!left?.aborted) setOpen(path, undefined);
+      // An older backend answers a repeat with an error or an empty list.
+      if (open && (!response.ok || answer.length === 0)) throw new CheckError(NO_ANSWER, START_NEW);
+      // 400 and 403: the same request would fail again. 409: the check that is running may be this visitor's own.
+      if (!response.ok) throw new CheckError(answer.detail, [400, 403, 409].includes(response.status) ? undefined : TRY_AGAIN);
+      return { data: answer, headers: response.headers, askedAt: open?.at };
     },
   };
 }

@@ -40,11 +40,10 @@ kept in the memory of one server process, so run the backend as a single process
 instance). With more, each would allow one check, and checks sent at once could share a charge again; that
 would need a lock they all share, such as Redis.
 
-One number, one charge: the page sends a random `check_id` with each check. The same number from the same account
-is run and charged once; a repeat waits for the first run or gets its answer again (`repeats.py`). Charged
-answers are kept for 10 minutes, in the memory of this process only. A restart forgets them. `GET /` gives
-`repeat_minutes` and `server`, which is new after every restart. So the site promises a repeat only when the backend
-can do it, and after a restart it asks the visitor before it starts a new check.
+One number, one charge (`repeats.py`): the page sends a random `check_id` with each check. After a lost connection
+it asks again with the same `check_id` and `repeat: true`. That gives the kept answer, waits for the running check,
+or answers 404 and does nothing. Charged answers are kept for 10 minutes, at most 500, in the memory of this process
+only; a restart forgets them.
 
 Endpoints:
 - `POST /analyze`: IP reputation for a server log. Looks up the first 12 public IPv4 addresses

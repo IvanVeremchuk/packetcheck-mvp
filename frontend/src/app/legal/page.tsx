@@ -46,7 +46,7 @@ export default function LegalPage() {
             </li>
             <li>The public IP addresses in it are looked up on AbuseIPDB to check their reputation.</li>
             <li>
-              We do not save the report. The answer stays in our server&apos;s memory for up to 10 minutes, so
+              We do not save the report. The answer stays in our server&apos;s memory for about 10 minutes, so
               you can get it again if the connection drops. It is not written to a file or a database.
               Our providers handle the data under their own
               privacy policies.

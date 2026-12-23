@@ -11,7 +11,9 @@ import {
   addressSummary, CHARGE_RULE, cutSummary, IPV4_ONLY, lookupSummary, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES,
   type AddressCount, type Lookups,
 } from "@/lib/checks";
-import { backend, CheckError, LeftPage, WAITING_TEXT, type Waiting } from "@/lib/backend";
+import {
+  backend, CheckError, CONNECTION_LOST, LeftPage, NO_ANSWER, openChecks, TRY_AGAIN, WAITING_TEXT, type OpenChecks, type Waiting,
+} from "@/lib/backend";
 import { checksLeft, countAgain, type ChecksLeft } from "@/lib/credits";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
@@ -36,6 +38,8 @@ type Opinion = {
   next_steps: string[];
   ip_reputation: Array<{ ip: string; risk_score: number; reports?: number | null; country: string; owner: string }>;
   lookups?: Lookups;
+  report_cut?: boolean;
+  askedAt?: number; // only when the answer was asked for again
   usage?: { plan: string; monthly_left: number; credits: number };
 };
 
@@ -50,13 +54,6 @@ async function readError(response: Response, fallback: string) {
   return body || fallback;
 }
 
-type Failure = { text: string; retry: boolean };
-
-function failure(error: unknown): Failure {
-  if (error instanceof CheckError) return { text: error.message, retry: error.retry };
-  return { text: error instanceof Error ? error.message : "Unexpected error", retry: true };
-}
-
 // On a phone the button is often the last thing on the screen: bring the note under it into view.
 const intoView = (note: HTMLElement | null) => note?.scrollIntoView({ block: "nearest" });
 
@@ -64,12 +61,17 @@ function WaitingNote({ waiting }: { waiting: "starting" | "late" }) {
   return <p ref={intoView} className="pc-app__partial pc-app__waiting" role="status">{WAITING_TEXT[waiting]}</p>;
 }
 
-function FailureNote({ failed, onRetry }: { failed: Failure; onRetry: () => void }) {
+type Failure = { message: string; button?: string };
+
+const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** What went wrong or, without that, that an answer is still open, for example after a reload. */
+function ProblemNote({ failed, openAt }: { failed: Failure | null; openAt?: number }) {
+  if (!failed && !openAt) return null;
   return (
-    <div ref={intoView} className="pc-app__error" role="alert">
-      <p>{failed.text}</p>
-      {failed.retry ? <button type="button" className="pc-link pc-app__retry" onClick={onRetry}>Try again</button> : null}
-    </div>
+    <p ref={intoView} className="pc-app__error" role="alert">
+      {failed?.message ?? `The answer to your check from ${time(openAt!)} has not arrived here. Press Try again to ask for it: that never uses another check.`}
+    </p>
   );
 }
 
@@ -107,21 +109,26 @@ export default function AppPage() {
     setCounting(false);
   }, []);
   useEffect(() => stopCounting, [stopCounting]);
-  const countIfLost = useCallback(async (error: unknown) => {
-    if (!user || !(error instanceof CheckError) || !error.lost || leaving.current?.signal.aborted) return;
+  // Checks without an answer. As long as there is one, the button only asks for that answer.
+  const [open, setOpen] = useState<OpenChecks>({});
+  const showProblem = useCallback((error: unknown, show: (failed: Failure) => void) => {
+    const failed = error instanceof CheckError ? error : new Error("Unexpected error");
+    show(failed);
+    if (!user || leaving.current?.signal.aborted || ![CONNECTION_LOST, NO_ANSWER].includes(failed.message)) return;
     const round = ++countRound.current;
     const stopped = () => countRound.current !== round;
     setCounting(true);
     const read = async () => (await user.reload()).publicMetadata as Record<string, unknown>;
-    await countAgain({ monthly_left: monthlyLeft, credits }, read, setUsage, stopped);
-    if (!stopped()) setCounting(false);
+    void countAgain(read, setUsage, { monthly_left: monthlyLeft, credits }, stopped).then(() => {
+      if (!stopped()) setCounting(false);
+    });
   }, [user, monthlyLeft, credits]);
 
   // ---- remote-access scan
   const [report, setReport] = useState("");
   const local = useMemo(() => analyze(report), [report]);
   const [opinion, setOpinion] = useState<Opinion | null>(null);
-  // What was sent for the opinion on screen; the text in the box can change afterwards.
+  // What was sent for the opinion on screen; the text in the box can change afterwards. Unknown after a reload.
   const [sent, setSent] = useState<Condensed | null>(null);
   const [asking, setAsking] = useState(false);
   const [scanError, setScanError] = useState<Failure | null>(null);
@@ -135,6 +142,7 @@ export default function AppPage() {
     // so a reload or a later visit never starts a check.
     const url = new URL(window.location.href);
     const ask = url.searchParams.get("ask") === "1";
+    setOpen(openChecks());
     if (ask) {
       url.searchParams.delete("ask");
       window.history.replaceState(null, "", url);
@@ -145,7 +153,7 @@ export default function AppPage() {
         // One-time handoff from the landing page; sessionStorage only exists after hydration.
         setReport(pending);
         sessionStorage.removeItem(REPORT_KEY);
-        if (ask) setAutoAsk(true);
+        if (ask && !openChecks()["/scan"]) setAutoAsk(true);
       }
     } catch {
       // storage unavailable
@@ -155,7 +163,7 @@ export default function AppPage() {
   const askAI = useCallback(async () => {
     if (inFlight.current) return;
     if (!isSignedIn) {
-      setScanError({ text: "Sign in first. Your report has not been sent.", retry: false });
+      setScanError({ message: "Sign in first. Your report has not been sent." });
       return;
     }
     inFlight.current = true;
@@ -166,6 +174,7 @@ export default function AppPage() {
     try {
       posthog.capture("scan_ai_started", { local_verdict: local.verdict, findings: local.findings.length });
       const condensed = condenseForAI(report);
+      if (!openChecks()["/scan"]) setSent(condensed);
       const answer = await backend.check("/scan", {
         report_text: condensed.text,
         report_cut: condensed.cut,
@@ -178,21 +187,19 @@ export default function AppPage() {
         })),
       }, freshToken, setWaiting, leaving.current?.signal);
       const data = answer.data as Opinion;
-      setSent(condensed);
-      setOpinion(data);
+      setOpinion({ ...data, askedAt: answer.askedAt });
       if (data.usage) setUsage(data.usage);
       posthog.capture("scan_ai_completed", { verdict: data.verdict });
     } catch (error) {
       if (error instanceof LeftPage) return;
-      const failed = failure(error);
-      setScanError(failed);
-      void countIfLost(error);
-      posthog.capture("scan_ai_failed", { message: failed.text });
+      showProblem(error, setScanError);
+      posthog.capture("scan_ai_failed", { message: String(error) });
     } finally {
+      setOpen(openChecks());
       inFlight.current = false;
       setAsking(false);
     }
-  }, [countIfLost, freshToken, isSignedIn, local, report, stopCounting]);
+  }, [freshToken, isSignedIn, local, report, showProblem, stopCounting]);
 
   // Arrived from the home page's "Get the AI second opinion" button: that click already
   // asked for it, so run it once here instead of showing the same button again. Decided once, on
@@ -220,8 +227,8 @@ export default function AppPage() {
   const handleAnalyze = async () => {
     // The page can outlive the sign-in (another tab, an ended session): never send a log then.
     if (!isSignedIn) return;
-    if (!logText.trim()) {
-      setLogError({ text: "Paste log text or upload a .txt file first.", retry: false });
+    if (!logText.trim() && !open["/analyze"]) {
+      setLogError({ message: "Paste log text or upload a .txt file first." });
       return;
     }
     setLoading(true);
@@ -240,21 +247,22 @@ export default function AppPage() {
       const count = answer.headers.get("X-Addresses");
       if (count) setAddresses(JSON.parse(count));
       setResults(data);
-      if (data.length === 0) setLogNotice(NO_ADDRESSES);
+      if (answer.askedAt) setLogNotice(`This is the answer to your check from ${time(answer.askedAt)}.`);
+      else if (data.length === 0) setLogNotice(NO_ADDRESSES);
       else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. You were not charged. Try again later.");
       posthog.capture("analysis_completed", { result_count: data.length });
     } catch (error) {
       if (error instanceof LeftPage) return;
-      const failed = failure(error);
-      setLogError(failed);
-      void countIfLost(error);
-      posthog.capture("analysis_failed", { message: failed.text });
+      showProblem(error, setLogError);
+      posthog.capture("analysis_failed", { message: String(error) });
     } finally {
+      setOpen(openChecks());
       setLoading(false);
     }
   };
 
-  const lookups = opinion?.lookups ? lookupSummary(opinion.lookups, Boolean(sent?.cut)) : null;
+  const reportCut = Boolean(opinion?.report_cut ?? sent?.cut);
+  const lookups = opinion?.lookups ? lookupSummary(opinion.lookups, reportCut) : null;
   const outOfChecks = monthlyLeft <= 0 && credits <= 0;
 
   const [portalBusy, setPortalBusy] = useState(false);
@@ -340,16 +348,16 @@ export default function AppPage() {
                 placeholder={"Paste packetcheck-report.txt here.\nNo report yet? Download the scanner from the home page."}
               />
               <div className="pc-app__actions">
-                {outOfChecks ? (
+                {outOfChecks && !open["/scan"] ? (
                   <SubscribeButton kind="pack" label="Buy 10 checks for $3" className="pc-btn" />
                 ) : (
-                  <button type="button" className="pc-btn" onClick={askAI} disabled={asking || local.verdict === "empty"}>
-                    {asking ? (waiting ? "Starting the checker…" : "Asking the AI…") : "Get the AI second opinion"}
+                  <button type="button" className="pc-btn" onClick={askAI} disabled={asking || (local.verdict === "empty" && !open["/scan"])}>
+                    {asking ? (waiting ? "Starting the checker…" : "Asking the AI…") : open["/scan"] ? TRY_AGAIN : scanError?.button ?? "Get the AI second opinion"}
                   </button>
                 )}
                 {asking && waiting ? <WaitingNote waiting={waiting} /> : null}
-                {scanError ? <FailureNote failed={scanError} onRetry={askAI} /> : null}
-                <span className="pc-app__hint">Uses 1 check. {CHARGE_RULE}</span>
+                {asking ? null : <ProblemNote failed={scanError} openAt={open["/scan"]?.at} />}
+                {open["/scan"] ? null : <span className="pc-app__hint">Uses 1 check. {CHARGE_RULE}</span>}
               </div>
             </section>
 
@@ -360,7 +368,10 @@ export default function AppPage() {
                     <strong>{opinion.headline || "AI second opinion"}</strong>
                     <p>{opinion.summary}</p>
                   </div>
-                  {sent?.cut ? <p className="pc-app__partial" style={{ margin: 0 }}>{cutSummary(sent)}</p> : null}
+                  {opinion.askedAt ? <p className="pc-app__hint">This is the answer to your check from {time(opinion.askedAt)}.</p> : null}
+                  {reportCut ? (
+                    <p className="pc-app__partial" style={{ margin: 0 }}>{cutSummary(sent ?? { readLines: 0, totalLines: 0 })}</p>
+                  ) : null}
                   {lookups ? (
                     <p className={lookups.complete ? "pc-app__hint" : "pc-app__partial"} style={{ margin: 0 }}>{lookups.text}</p>
                   ) : null}
@@ -404,10 +415,12 @@ export default function AppPage() {
                       </tbody>
                     </table>
                   ) : null}
-                  <details className="pc-opinion__local">
-                    <summary>Show the free rule check ({local.findings.length} findings)</summary>
-                    <ScanResultView result={local} />
-                  </details>
+                  {local.verdict === "empty" ? null : (
+                    <details className="pc-opinion__local">
+                      <summary>Show the free rule check ({local.findings.length} findings)</summary>
+                      <ScanResultView result={local} />
+                    </details>
+                  )}
                 </div>
               ) : (
                 <div data-ui style={{ border: 0, background: "transparent" }}>
@@ -440,15 +453,15 @@ export default function AppPage() {
                   </Link>
                 ) : (
                   <button type="button" className="pc-btn" onClick={handleAnalyze} disabled={loading || !isSignedIn}>
-                    {loading ? (waiting ? "Starting the checker…" : "Checking addresses…") : "Check the IPs in this log"}
+                    {loading ? (waiting ? "Starting the checker…" : "Checking addresses…") : open["/analyze"] ? TRY_AGAIN : logError?.button ?? "Check the IPs in this log"}
                   </button>
                 )}
                 {loading && waiting ? <WaitingNote waiting={waiting} /> : null}
-                {logError ? <FailureNote failed={logError} onRetry={handleAnalyze} /> : null}
+                {loading ? null : <ProblemNote failed={logError} openAt={open["/analyze"]?.at} />}
                 <span className="pc-app__hint">
                   {isLoaded && !isSignedIn
                     ? "You are signed out, so this log cannot be sent. Copy it first: the page clears when you sign in."
-                    : `The first ${MAX_ADDRESSES} public IPv4 addresses in the log are looked up on AbuseIPDB. IPv6 addresses are not checked. Uses 1 check. ${CHARGE_RULE}`}
+                    : `The first ${MAX_ADDRESSES} public IPv4 addresses in the log are looked up on AbuseIPDB. IPv6 addresses are not checked. ${open["/analyze"] ? "" : `Uses 1 check. ${CHARGE_RULE}`}`}
                 </span>
               </div>
             </section>

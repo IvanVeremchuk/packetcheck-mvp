@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { before, beforeEach, mock, test } from "node:test";
-import { CONNECTION_LOST, createBackend, LeftPage, NOT_SENT, NOT_STARTED, SIGNED_OUT, TIMES as REAL, WAITING_TEXT } from "./backend.ts";
+import { CONNECTION_LOST, createBackend, LeftPage, NOT_SENT, NOT_STARTED, SIGNED_OUT, TIMES as REAL, TRY_AGAIN, WAITING_TEXT } from "./backend.ts";
 import { within } from "./within.test-helper.mjs";
 
 const SECOND = 50;
@@ -74,7 +74,7 @@ for (const holds of [true, false]) {
   test(`never awake, early requests ${holds ? "held" : "refused"}: nothing is sent, so nothing can be charged`, () =>
     run({ sleeps: Infinity, holds }, async ({ check, waits, posts, seen }) => {
       let tokens = 0;
-      await assert.rejects(check(async () => `t${++tokens}`), { message: NOT_STARTED, retry: true });
+      await assert.rejects(check(async () => `t${++tokens}`), { message: NOT_STARTED, button: TRY_AGAIN });
       assert.deepEqual(waits, ["starting", "late", null]);
       assert.equal(posts().length, 0);
       assert.equal(tokens, 0);
@@ -114,17 +114,17 @@ const fails = (answer, expected) => run({ answer }, async ({ check, posts }) => 
 
 test("an error of the backend is shown as it is written", () =>
   fails((_, r) => { r.statusCode = 502; r.end('{"detail":"AI check failed, you were not charged: x"}'); },
-    { message: "AI check failed, you were not charged: x", retry: true }));
+    { message: "AI check failed, you were not charged: x", button: TRY_AGAIN }));
 
 test("an error page of the host is not shown, and does not promise that nothing was charged", async () => {
-  const lost = { message: CONNECTION_LOST, retry: true, lost: true };
+  const lost = { message: CONNECTION_LOST, button: TRY_AGAIN };
   await fails((_, r) => { r.statusCode = 502; r.end("<html>Bad gateway</html>"); }, lost);
   await fails((_, r) => { r.statusCode = 500; r.end("Internal Server Error"); }, lost);
 });
 
 test("no sign-in token to be had: nothing is sent", () =>
   run({}, async ({ check, posts }) => {
-    await assert.rejects(check(async () => { throw new Error("offline"); }), { message: NOT_SENT, retry: true, lost: false });
+    await assert.rejects(check(async () => { throw new Error("offline"); }), { message: NOT_SENT, button: TRY_AGAIN });
     assert.equal(posts().length, 0);
   }));
 
@@ -181,19 +181,19 @@ test("the real waiting times are the ones the sentences speak of", async () => {
 });
 
 test("no checks left: no button to try again", () =>
-  fails((_, r) => { r.statusCode = 403; r.end('{"detail":"You\'ve used this month\'s 3 AI checks."}'); }, { retry: false }));
+  fails((_, r) => { r.statusCode = 403; r.end('{"detail":"You\'ve used this month\'s 3 AI checks."}'); }, { button: undefined }));
 
 test("an ended sign-in is said in plain words", () =>
-  fails((_, r) => { r.statusCode = 401; r.end('{"detail":"Invalid or expired token"}'); }, { message: SIGNED_OUT, retry: false }));
+  fails((_, r) => { r.statusCode = 401; r.end('{"detail":"Invalid or expired token"}'); }, { message: SIGNED_OUT, button: undefined }));
 
 test("a connection lost during the check does not promise that nothing was charged", async () => {
-  await fails((request) => request.socket.destroy(), { message: CONNECTION_LOST, retry: true });
+  await fails((request) => request.socket.destroy(), { message: CONNECTION_LOST, button: TRY_AGAIN });
   await fails((_, r) => { r.write('{"half":'); setTimeout(() => r.destroy(), 20); }, { message: CONNECTION_LOST });
 });
 
 test("signed out while waiting: the report is not sent", () =>
   run({ sleeps: 5 }, async ({ check, posts }) => {
-    await assert.rejects(check(async () => null), { message: SIGNED_OUT, retry: false });
+    await assert.rejects(check(async () => null), { message: SIGNED_OUT, button: undefined });
     assert.equal(posts().length, 0);
   }));
 
@@ -203,3 +203,6 @@ test("after a failed start, trying again works", () =>
     assert.deepEqual((await check()).data, { ok: true });
     assert.equal(posts().length, 1);
   }));
+
+test("another check is running: the button does not offer a free try", () =>
+  fails((_, r) => { r.statusCode = 409; r.end('{"detail":"You already have a check running."}'); }, { button: undefined }));

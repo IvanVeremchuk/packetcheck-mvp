@@ -22,27 +22,20 @@ export function checksLeft(meta: Record<string, unknown>): ChecksLeft {
 // Seconds between two looks. A check can go on for minutes after the connection broke, and is charged at its end.
 const LOOKS = [1, 9, 10, 20, 20, 30, 30, 60, 60, 60];
 
-/**
- * After a lost connection: reads the account again until the lost check shows up in it, for at most five
- * minutes. "show" gets every reading. Stops when "stopped" says so. A reading that fails is skipped.
- */
+/** After a lost connection: shows what the account has left until it changes, a reading at a time. */
 export async function countAgain(
-  before: ChecksLeft,
   read: () => Promise<Record<string, unknown>>,
   show: (left: ChecksLeft) => void,
+  before: ChecksLeft,
   stopped: () => boolean,
   second = 1000,
 ) {
   for (const wait of LOOKS) {
     await new Promise((resolve) => setTimeout(resolve, wait * second));
+    const meta = stopped() ? null : await read().catch(() => null); // a reading that fails is skipped
     if (stopped()) return;
-    let left: ChecksLeft;
-    try {
-      left = checksLeft(await read());
-    } catch {
-      continue;
-    }
-    if (stopped()) return;
+    if (!meta) continue;
+    const left = checksLeft(meta);
     show(left);
     if (left.monthly_left !== before.monthly_left || left.credits !== before.credits) return;
   }

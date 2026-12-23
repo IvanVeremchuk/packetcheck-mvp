@@ -53,7 +53,8 @@ is one scammers would be glad to imitate.
 The free checker parses the report (or raw `netstat -ano`, `ss -tunap` or `lsof -i -n -P`
 output) client-side. Nothing is uploaded unless the user explicitly asks for an AI explanation;
 then the report goes to the AI model with local chatter removed, and public IP addresses are
-looked up on AbuseIPDB. Nothing is stored.
+looked up on AbuseIPDB. The report is not saved. The answer stays in the server's memory for about
+10 minutes, in case the connection drops.
 
 The rules are deliberately boring: known remote-control tool names, ports associated with RDP,
 VNC and well-known remote-access trojans, built-in Windows tools (PowerShell, rundll32, mshta)

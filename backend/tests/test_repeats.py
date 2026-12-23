@@ -38,13 +38,19 @@ def send(client, path, number=None, **more):
     return client.post(path, json={**BODIES[path], **({"check_id": number} if number else {}), **more})
 
 
+def ask_again(client, path, number=ONE):
+    """What the page sends for "Try again": no text, only the number."""
+    return client.post(path, json={"report_text": "", "log_text": "", "check_id": number, "repeat": True})
+
+
 def left(reply):
     return json.loads(reply.headers["x-usage"]) if "x-usage" in reply.headers else reply.json()["usage"]
 
 
 @both
-def test_the_same_number_gives_the_same_answer_and_one_charge(clerk, client, runs, path):
-    first, again = send(client, path, ONE), send(client, path, ONE)
+@pytest.mark.parametrize("repeat", [send, ask_again])
+def test_the_same_number_gives_the_same_answer_and_one_charge(clerk, client, runs, path, repeat):
+    first, again = send(client, path, ONE), repeat(client, path, ONE)
     assert first.status_code == again.status_code == 200
     assert first.json() == again.json()
     assert first.headers.get("x-addresses") == again.headers.get("x-addresses")
@@ -67,7 +73,7 @@ def test_a_new_number_or_no_number_is_a_new_check(clerk, client, runs, path):
 def test_the_last_credit_of_a_pack_is_used_once_and_the_answer_can_still_be_repeated(clerk, client, path):
     clerk.metadata.update(analyses_count=3, packs={"a": 10}, credits_used=9)
     assert left(send(client, path, ONE))["credits"] == 0
-    again = send(client, path, ONE)  # nothing is left, but this one was already paid
+    again = ask_again(client, path)  # nothing is left, but this one was already paid
     assert again.status_code == 200
     assert left(again)["credits"] == 0
     assert clerk.metadata["credits_used"] == 10
@@ -80,7 +86,7 @@ def test_repeats_while_the_first_runs_wait_for_it(clerk, client, slow_lookup, pa
     with ThreadPoolExecutor(3) as pool:
         first = pool.submit(send, client, path, ONE)
         assert started.wait(3)
-        others = [pool.submit(send, client, path, ONE) for _ in range(2)]
+        others = [pool.submit(again, client, path, ONE) for again in (send, ask_again)]
         time.sleep(0.1)
         assert not any(o.done() for o in others)
         assert send(client, path, TWO).json()["detail"] == BUSY  # another check still has to wait its turn
@@ -94,20 +100,96 @@ def test_repeats_while_the_first_runs_wait_for_it(clerk, client, slow_lookup, pa
 
 def test_only_a_few_repeats_may_wait_and_not_forever(clerk, client, slow_lookup, monkeypatch):
     started, go_on = slow_lookup
-    monkeypatch.setattr(repeats, "MAX_WAITING", 1)
+    monkeypatch.setattr(repeats, "_places", threading.BoundedSemaphore(1))
     monkeypatch.setattr(repeats, "MAX_WAIT_SECONDS", 0.3)
     with ThreadPoolExecutor(2) as pool:
         first = pool.submit(send, client, "/scan", ONE)
         assert started.wait(3)
-        waiting = pool.submit(send, client, "/scan", ONE)
+        waiting = pool.submit(ask_again, client, "/scan")
         time.sleep(0.1)
-        refused = send(client, "/scan", ONE)
-        assert (refused.status_code, refused.json()["detail"]) == (409, BUSY)
-        assert waiting.result().status_code == 409
+        assert ask_again(client, "/scan").status_code == 425
+        assert waiting.result().status_code == 425
         go_on.set()
         assert first.result().status_code == 200
-    assert send(client, "/scan", ONE).status_code == 200
+    assert ask_again(client, "/scan").status_code == 200
     assert clerk.metadata["analyses_count"] == 1
+
+
+# ---- the rule: asking again never runs or charges anything
+
+def never_seen(client, path, monkeypatch):
+    pass
+
+
+def failed(client, path, monkeypatch):
+    with monkeypatch.context() as broken:
+        broken.setattr(main, "commit_usage", lambda *args: 1 / 0)
+        assert send(client, path, ONE).status_code == 500
+
+
+def cost_nothing(client, path, monkeypatch):
+    with monkeypatch.context() as down:
+        down.setattr(main, "check_ip_abuse", lambda ip: {})
+        down.setattr(main, "explain_scan", lambda *args: {}["no answer"])
+        send(client, path, ONE)
+
+
+def too_long_ago(client, path, monkeypatch):
+    send(client, path, ONE)
+    now = time.monotonic()
+    monkeypatch.setattr(repeats.time, "monotonic", lambda: now + repeats.KEEP_SECONDS + 1)
+
+
+def restarted(client, path, monkeypatch):
+    send(client, path, ONE)
+    repeats._checks.clear()
+
+
+def too_many_kept(client, path, monkeypatch):
+    monkeypatch.setattr(repeats, "MAX_KEPT", 0)
+    assert send(client, path, ONE).status_code == 200  # answered and charged as usual, only not kept
+
+
+def other_account(client, path, monkeypatch):
+    send(client, path, ONE)
+    main.app.dependency_overrides[main.verify_clerk_token] = lambda: "user_2"
+
+
+def other_kind(client, path, monkeypatch):
+    send(client, "/scan" if path == "/analyze" else "/analyze", ONE)
+
+
+def kept_with_others_in_between(client, path, monkeypatch):
+    send(client, path, ONE)
+    for other in BODIES:
+        assert send(client, other, TWO).status_code == 200
+
+
+@both
+@pytest.mark.parametrize("before, status", [
+    (never_seen, 404), (failed, 404), (cost_nothing, 404), (too_long_ago, 404), (restarted, 404),
+    (too_many_kept, 404), (other_account, 404), (other_kind, 404), (kept_with_others_in_between, 200),
+])
+def test_asking_again_never_runs_or_charges_anything(clerk, client, runs, monkeypatch, path, before, status):
+    before(client, path, monkeypatch)
+    account, looked_up, writes = dict(clerk.metadata), len(runs), clerk.writes
+    monkeypatch.setattr(main, "explain_scan", lambda *args: pytest.fail("asked the AI"))
+    for _ in range(3):
+        assert ask_again(client, path).status_code == status
+    assert (clerk.metadata, len(runs), clerk.writes) == (account, looked_up, writes)
+    assert not main._running_checks
+
+
+def test_many_answers_use_one_thread_and_stay_under_the_limit(clerk, client, monkeypatch):
+    monkeypatch.setattr(repeats, "MAX_KEPT", 20)
+    threads = threading.active_count()
+    for n in range(60):
+        clerk.metadata["analyses_count"] = 0
+        assert send(client, "/scan", f"number-{n:04}").status_code == 200
+    assert len(repeats._checks) == 20
+    assert threading.active_count() <= threads + 1
+    assert ask_again(client, "/scan", "number-0000").status_code == 200
+    assert ask_again(client, "/scan", "number-0059").status_code == 404
 
 
 def test_a_failed_check_is_not_kept_and_waiting_repeats_get_the_same_error(clerk, client, slow_lookup, monkeypatch):
@@ -119,7 +201,7 @@ def test_a_failed_check_is_not_kept_and_waiting_repeats_get_the_same_error(clerk
     with ThreadPoolExecutor(2) as pool:
         first = pool.submit(send, client, "/scan", ONE)
         assert started.wait(3)
-        second = pool.submit(send, client, "/scan", ONE)
+        second = pool.submit(ask_again, client, "/scan")
         time.sleep(0.1)
         go_on.set()
         assert first.result().status_code == second.result().status_code == 502
@@ -141,37 +223,20 @@ def test_a_log_check_that_cost_nothing_is_done_again(clerk, client, monkeypatch)
 
 
 @both
-def test_an_answer_belongs_to_one_account(clerk, client, runs, path):
-    send(client, path, ONE)
-    main.app.dependency_overrides[main.verify_clerk_token] = lambda: "user_2"
-    send(client, path, ONE)
-    assert len(runs) == 2
-
-
-def test_a_scan_number_does_not_open_a_log_answer(clerk, client, runs):
-    assert isinstance(send(client, "/analyze", ONE).json(), list)
-    assert send(client, "/scan", ONE).json()["headline"] == "h"
-    assert clerk.metadata["analyses_count"] == 2
-
-
-@both
 def test_a_repeat_says_what_is_left_now(clerk, client, path):
     send(client, path, ONE)
     send(client, path, TWO)
     assert left(send(client, path, ONE))["monthly_left"] == 1
 
 
-@both
-def test_an_answer_is_forgotten_after_its_time(clerk, client, runs, monkeypatch, path):
-    assert repeats.KEEP_ANSWER_SECONDS == 600
-    monkeypatch.setattr(repeats, "KEEP_ANSWER_SECONDS", 0.1)
-    send(client, path, ONE)
-    deadline = time.time() + 3
+def test_an_answer_leaves_the_memory_by_itself(clerk, client, monkeypatch):
+    assert repeats.KEEP_SECONDS == 600
+    monkeypatch.setattr(repeats, "KEEP_SECONDS", 0)
+    send(client, "/scan", ONE)
+    deadline = time.time() + 8
     while repeats._checks and time.time() < deadline:
-        time.sleep(0.01)
-    assert not repeats._checks  # gone by itself, without another request
-    send(client, path, ONE)
-    assert len(runs) == 2
+        time.sleep(0.05)
+    assert not repeats._checks
 
 
 @pytest.mark.parametrize("number", ["short", "x" * 65, "with space 1", "<b>12345678"])
@@ -186,12 +251,6 @@ def test_nothing_of_a_check_is_printed(clerk, client, capfd):
             send(client, path, ONE)
     out, err = capfd.readouterr()
     assert ONE not in out + err and "45.137.21.9" not in out + err
-
-
-def test_the_health_page_tells_the_page_it_can_repeat(client):
-    body = client.get("/").json()
-    assert body == {"message": "PacketCheck API is running", "repeat_minutes": 10, "server": repeats.SERVER}
-    assert len(repeats.SERVER) == 16
 
 
 @both

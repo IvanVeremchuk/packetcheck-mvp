@@ -1,181 +1,141 @@
-// Check numbers and the "checks left" line after a lost connection. A local server plays the backend.
+// Lost answers: what is sent again, and the "checks left" line. Nothing here uses the network.
 import assert from "node:assert/strict";
-import http from "node:http";
-import { beforeEach, mock, test } from "node:test";
-import { ANSWER_GONE, CONNECTION_LOST, connectionLost, createBackend, NOT_STARTED, SIGNED_OUT } from "./backend.ts";
-import { within } from "./within.test-helper.mjs";
+import { test } from "node:test";
+import { CONNECTION_LOST, createBackend, LeftPage, openChecks, SIGNED_OUT, START_NEW, TRY_AGAIN } from "./backend.ts";
 import { checksLeft, countAgain } from "./credits.ts";
 
-// This tab's storage.
-const stored = new Map();
+const stored = new Map(); // this tab's storage
 Object.defineProperty(globalThis, "sessionStorage", {
   configurable: true,
-  value: {
-    getItem: (key) => stored.get(key) ?? null,
-    setItem: (key, value) => stored.set(key, value),
-    removeItem: (key) => stored.delete(key),
-  },
+  value: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
 });
-beforeEach(() => stored.clear());
+const SCAN = "/scan", LOG = "/analyze";
+const other = (path) => (path === SCAN ? LOG : SCAN);
 
-/** replies: for each POST "ok", "cut" (no answer) or a status code. The last one is used for all later ones. */
-async function run(replies, play, { repeatMinutes = 10 } = {}) {
-  const bodies = [];
-  const state = { server: "run-1", asleep: false };
-  const server = http.createServer((request, response) => {
-    let body = "";
-    request.on("data", (part) => (body += part));
-    request.on("end", () => {
-      response.setHeader("Connection", "close");
-      if (state.asleep) return request.socket.destroy();
-      if (request.method === "GET") {
-        return response.end(JSON.stringify({ message: "running", ...(repeatMinutes ? { repeat_minutes: repeatMinutes, server: state.server } : {}) }));
-      }
-      bodies.push(JSON.parse(body));
-      const reply = replies[Math.min(bodies.length, replies.length) - 1];
-      if (reply === "cut") return request.socket.destroy();
-      if (reply !== "ok") response.statusCode = reply;
-      response.end(reply === "ok" ? '{"ok":true}' : '{"detail":"no"}');
-    });
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const page = () => {
-    const backend = createBackend(`http://127.0.0.1:${server.address().port}`, { pause: 10, giveUp: 200 });
-    return (text = "report A", path = "/scan", { token = async () => "token", left } = {}) =>
-      backend.check(path, { report_text: text }, token, () => {}, left);
+/** A backend with the rules of backend/repeats.py, a visitor who presses the button, and ways to break things. */
+function world() {
+  const kept = new Map(), sent = [], charged = { [SCAN]: 0, [LOG]: 0 };
+  const now = { trouble: null, old: false }; // trouble: what happens to the next requests
+  const reply = (status, body) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+
+  const run = (path) => {
+    charged[path] += 1;
+    return path === SCAN ? { headline: `scan ${charged[path]}` } : [{ ip: `log ${charged[path]}` }];
   };
-  try {
-    await within(5_000, play({ page, bodies, state, numbers: () => bodies.map((body) => body.check_id) }));
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  const answer = (path, { check_id, repeat, report_text, log_text }) => {
+    if (now.old) return report_text || log_text ? reply(200, run(path)) : path === SCAN ? reply(400, { detail: "empty" }) : reply(200, []);
+    const key = path + check_id;
+    if (!kept.has(key)) {
+      if (repeat) return reply(404, { detail: "unknown" });
+      kept.set(key, run(path));
+    }
+    return reply(200, kept.get(key));
+  };
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url).pathname;
+    if (now.trouble === "asleep") throw new TypeError("no answer");
+    if (path === "/") return reply(200, { message: "running" });
+    const body = JSON.parse(options.body);
+    sent.push({ path, ...body });
+    if (now.trouble === "never arrived") throw new TypeError("cut");
+    if (now.trouble === "refused") return reply(401, { detail: "expired" });
+    if (now.trouble === "host error") return reply(502, "<html>");
+    const result = answer(path, body);
+    if (now.trouble === "answer lost") throw new TypeError("cut");
+    if (now.trouble === "half an answer") return reply(200, '{"half');
+    if (now.trouble === "page left") now.page.abort();
+    return result;
+  };
+
+  let backend;
+  const load = (giveUp = 5000) => (backend = createBackend("http://backend.test", { giveUp, pause: 1 }));
+  load();
+  const button = { [SCAN]: "first", [LOG]: "first" };
+  const press = async (path) => {
+    now.page = new AbortController();
+    const token = async () => (now.trouble === "signed out" ? null : "token");
+    const body = path === SCAN ? { report_text: "PRIVATE" } : { log_text: "PRIVATE" };
+    const result = await backend.check(path, body, token, () => {}, now.page.signal).catch((error) => error);
+    button[path] = openChecks()[path] ? TRY_AGAIN : result instanceof Error ? result.button : "answered";
+    return result;
+  };
+  const during = async (trouble, path) => {
+    now.trouble = trouble;
+    if (trouble === "asleep") load(0); // gives up at once: no test may depend on how busy the computer is
+    const result = await press(path);
+    now.trouble = null;
+    if (trouble === "asleep") load();
+    return result;
+  };
+  return { now, kept, sent, charged, button, press, during, load };
 }
 
-test("every check has its own random number, also for the same report", () =>
-  run(["ok"], async ({ page, numbers }) => {
-    const check = page();
-    for (let n = 0; n < 3; n++) await check();
-    assert.equal(new Set(numbers()).size, 3);
-    for (const number of numbers()) assert.match(number, /^[0-9a-f]{32}$/);
-  }));
+/** What can happen before the visitor presses "Try again" once more. */
+const EVENTS = {
+  "nothing": (w, path) => w.press(path),
+  "a check of the other kind in between": async (w, path) => { await w.press(other(path)); return w.press(path); },
+  "one of the other kind that is lost too": async (w, path) => { await w.during("answer lost", other(path)); return w.press(path); },
+  "too long ago, or the server restarted": (w, path) => { w.kept.clear(); return w.press(path); },
+  "the page is loaded again": (w, path) => { w.load(); return w.press(path); },
+  "an older backend is back": (w, path) => { w.now.old = true; return w.press(path); },
+  ...Object.fromEntries(["never arrived", "answer lost", "half an answer", "host error", "refused", "signed out", "asleep", "page left"]
+    .map((trouble) => [trouble, (w, path) => w.during(trouble, path)])),
+};
+const LOSSES = ["never arrived", "answer lost", "half an answer", "host error", "page left"];
 
-test("after a lost connection the same number is sent again, until the answer is there", () =>
-  run(["cut", "cut", "ok"], async ({ page, bodies, numbers }) => {
-    const check = page();
-    const lost = { message: connectionLost(10), retry: true, lost: true };
-    await assert.rejects(check(), lost);
-    await assert.rejects(check(), lost);
-    await check();
-    assert.equal(new Set(numbers()).size, 1);
-    assert.equal(bodies[2].report_text, "report A");
-    await check();
-    assert.notEqual(numbers()[3], numbers()[2]);
-  }));
+test("no way leads to a second charge without a press on a button that says so", async () => {
+  const names = Object.keys(EVENTS);
+  const ways = [[], ...names.map((a) => [a]), ...names.flatMap((a) => names.map((b) => [a, b])),
+    ...names.flatMap((a) => names.flatMap((b) => names.map((c) => [a, b, c])))];
+  let tried = 0;
+  for (const path of [SCAN, LOG]) for (const loss of LOSSES) for (const way of ways) {
+    stored.clear();
+    const w = world(), story = `${path}, ${[loss, ...way].join(" > ")}`;
+    await w.during(loss, path);
+    const number = openChecks()[path]?.number;
+    assert.ok(number, story);
+    for (const event of [...way, "nothing"]) if (w.button[path] === TRY_AGAIN) await EVENTS[event](w, path);
 
-test("the number survives a reload of the page and an ended sign-in", () =>
-  run(["cut", 401, "ok"], async ({ page, numbers }) => {
-    await assert.rejects(page()());
-    await assert.rejects(page()());
-    await page()();
-    assert.equal(new Set(numbers()).size, 1);
-    assert.equal(stored.size, 0);
-  }));
-
-test("another report or the other kind of check gets a new number", () =>
-  run(["cut"], async ({ page, numbers }) => {
-    const check = page();
-    await assert.rejects(check("report A"));
-    await assert.rejects(check("report B"));
-    await assert.rejects(check("report B", "/analyze"));
-    assert.equal(new Set(numbers()).size, 3);
-  }));
-
-test("the report is never written to the tab's storage", () =>
-  run(["cut"], async ({ page }) => {
-    await assert.rejects(page()("SECRET-REPORT"));
-    assert.equal(stored.size, 1);
-    assert.deepEqual(Object.keys(JSON.parse([...stored.values()][0])).sort(), ["at", "number", "print", "server"]);
-    assert.ok(!JSON.stringify([...stored]).includes("SECRET-REPORT"));
-  }));
-
-test("an older backend keeps no answers, so nothing is promised", () =>
-  run(["cut"], async ({ page }) => {
-    await assert.rejects(page()(), { message: CONNECTION_LOST, lost: true });
-  }, { repeatMinutes: 0 }));
-
-test("after a restart nothing is sent until the visitor asks for a new check", () =>
-  run(["cut", "ok"], async ({ page, numbers, state }) => {
-    const check = page();
-    await assert.rejects(check());
-    state.server = "run-2";
-    await assert.rejects(check(), { message: ANSWER_GONE, retry: true, lost: true });
-    assert.equal(numbers().length, 1);
-    await check();
-    assert.equal(new Set(numbers()).size, 2);
-  }));
-
-test("the same when the answer is no longer kept", () =>
-  run(["cut", "ok"], async ({ page, numbers }) => {
-    const check = page();
-    const now = Date.now();
-    await assert.rejects(check());
-    mock.method(Date, "now", () => now + 11 * 60_000);
-    try {
-      await assert.rejects(check(), { message: ANSWER_GONE });
-    } finally {
-      mock.restoreAll();
+    const mine = () => w.sent.filter((request) => request.path === path);
+    assert.ok(["answered", START_NEW].includes(w.button[path]), `${story}: ends with "${w.button[path]}"`);
+    assert.ok(w.charged[path] <= 1, `${story}: charged ${w.charged[path]} times`);
+    assert.ok(mine().every((request) => request.check_id === number), `${story}: the number changed`);
+    assert.ok(mine().slice(1).every((request) => request.repeat && !request.report_text && !request.log_text), story);
+    if (w.button[path] === START_NEW) {
+      const before = w.charged[path];
+      await w.press(path); // the button said "uses 1"
+      assert.equal(w.charged[path], before + 1, story);
+      assert.notEqual(mine().at(-1).check_id, number, story);
     }
-    assert.equal(numbers().length, 1);
-  }));
+    tried++;
+  }
+  assert.equal(tried, 2 * LOSSES.length * (1 + 14 + 14 ** 2 + 14 ** 3));
+});
 
-test("a second try says nothing about the charge of the first", () =>
-  run(["cut", 401, "ok"], async ({ page, state }) => {
-    const check = page();
-    await assert.rejects(check());
-    for (const error of [
-      await check().catch((e) => e), // 401
-      await check("report A", "/scan", { token: async () => null }).catch((e) => e),
-      await check("report A", "/scan", { token: async () => { throw new Error("offline"); } }).catch((e) => e),
-      await ((state.asleep = true), check().catch((e) => e)),
-    ]) {
-      assert.ok(error.message.length > 20);
-      assert.doesNotMatch(error.message, /not charged/);
-    }
-    assert.match(SIGNED_OUT + NOT_STARTED, /not charged.*not charged/);
-  }));
+test("without trouble every press is a new check, and nothing private is stored", async () => {
+  stored.clear();
+  const w = world();
+  for (let n = 0; n < 3; n++) await w.press(SCAN);
+  assert.equal(w.charged[SCAN], 3);
+  assert.equal(new Set(w.sent.map((request) => request.check_id)).size, 3);
+  assert.match(w.sent[0].check_id, /^[0-9a-f]{32}$/);
+  assert.ok(w.sent.every((request) => !request.repeat));
+  assert.equal((await w.during("answer lost", SCAN)).message, CONNECTION_LOST);
+  assert.deepEqual(Object.keys(openChecks()[SCAN]).sort(), ["at", "number"]);
+  assert.ok(!JSON.stringify([...stored]).includes("PRIVATE"));
+});
 
-test("leaving the page while the check runs: the same report gets the answer later, with the same number", () =>
-  run(["ok"], async ({ page, numbers }) => {
-    const check = page();
-    const left = new AbortController();
-    const running = check("report A", "/scan", { left: left.signal, token: async () => (setTimeout(() => left.abort(), 0), "token") });
-    await running;
-    assert.ok(left.signal.aborted);
-    await check();
-    assert.equal(new Set(numbers()).size, 1);
-    await check();
-    assert.equal(new Set(numbers()).size, 2);
-  }));
-
-test("a check that surely cost nothing is forgotten, one that may still run is not", () =>
-  run([502, "ok"], async ({ page, numbers }) => {
-    const check = page();
-    await assert.rejects(check());
-    assert.equal(stored.size, 0);
-    await check();
-    assert.equal(new Set(numbers()).size, 2);
-  }).then(() => run([409, "ok"], async ({ page, numbers }) => {
-    const check = page();
-    await assert.rejects(check());
-    await check();
-    assert.equal(new Set(numbers()).size, 1);
-  })));
-
-test("an error of the backend is not called a lost connection", () =>
-  run([502], async ({ page }) => {
-    await assert.rejects(page()(), { message: "no", lost: false });
-  }));
+test("an ended sign-in and a page that is left are told apart", async () => {
+  stored.clear();
+  const w = world();
+  assert.equal((await w.during("signed out", SCAN)).message, SIGNED_OUT);
+  assert.equal(openChecks()[SCAN], undefined); // nothing was sent
+  w.now.trouble = "asleep";
+  const waiting = w.press(SCAN);
+  w.now.page.abort();
+  assert.ok((await waiting) instanceof LeftPage);
+  assert.equal(w.sent.length, 0);
+});
 
 // ---- the "checks left" line
 
@@ -193,11 +153,12 @@ test("checks left from the account", () => {
 const count = async (readings, stopAfter = Infinity) => {
   const shown = [];
   let reads = 0;
-  await countAgain({ monthly_left: 2, credits: 0 }, async () => {
+  const read = async () => {
     const reading = readings[Math.min(reads++, readings.length - 1)];
     if (reading instanceof Error) throw reading;
     return reading;
-  }, (left) => shown.push(left.monthly_left), () => reads >= stopAfter, 0);
+  };
+  await countAgain(read, (left) => shown.push(left.monthly_left), { monthly_left: 2, credits: 0 }, () => reads >= stopAfter, 0);
   return { shown, reads };
 };
 

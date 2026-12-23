@@ -260,7 +260,13 @@ def one_check_at_a_time(user_id: str):
 BUSY = "You already have a check running. Wait for it to finish."
 
 
-def answer_once(user_id: str, kind: str, check_id: str | None, response: Response, run):
+class CheckRequest(BaseModel):
+    # Made by the page for each check. Random, it says nothing about the visitor.
+    check_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
+    repeat: bool = False  # only asks for the answer to check_id: never runs or charges anything
+
+
+def answer_once(user_id: str, kind: str, req: CheckRequest, response: Response, run):
     """
     Run one check, or give the answer of the same check again without a charge (see repeats.py).
 
@@ -273,13 +279,15 @@ def answer_once(user_id: str, kind: str, check_id: str | None, response: Respons
         headers = {name: value for name, value in response.headers.items() if name.startswith("x-")}
         return (body, usage, headers), usage is not None
 
-    if check_id is None:
+    if req.check_id is None and not req.repeat:
         (body, usage, _), _ = run_alone()
         return body, usage
     try:
-        (body, usage, headers), repeated = repeats.run_once((user_id, kind, check_id), run_alone)
+        (body, usage, headers), repeated = repeats.run_once((user_id, kind, req.check_id), req.repeat, run_alone)
     except repeats.StillRunning:
-        raise HTTPException(status_code=409, detail=BUSY)
+        raise HTTPException(status_code=425, detail="This check is still running. Try again in a minute.")
+    except repeats.Unknown:
+        raise HTTPException(status_code=404, detail="There is no answer for this check number. Nothing was charged now.")
     if repeated:
         response.headers.update(headers)
         # Another check may have been charged since, so say what is left now.
@@ -292,13 +300,8 @@ def answer_once(user_id: str, kind: str, check_id: str | None, response: Respons
     return body, usage
 
 
-# Made by the page for each press of the button. Random, it says nothing about the visitor.
-CHECK_ID = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
-
-
-class LogText(BaseModel):
+class LogText(CheckRequest):
     log_text: str
-    check_id: str | None = CHECK_ID
 
 
 @app.post("/analyze")
@@ -310,7 +313,7 @@ def analyze_log(log: LogText, response: Response, user_id: str = Depends(verify_
     with data. No addresses, a timeout or failed lookups cost nothing.
 
     Args:
-        log: Request body containing log_text and, from newer pages, check_id
+        log: Request body containing log_text and the fields of CheckRequest
         
     Returns:
         List of IP analysis results with ip, risk_score, reports (in the last 90
@@ -319,7 +322,7 @@ def analyze_log(log: LogText, response: Response, user_id: str = Depends(verify_
         how many public IPv4 addresses the log has and how many were checked.
     """
     results, usage = answer_once(
-        user_id, "log", log.check_id, response, lambda: _run_log_check(log.log_text, response, user_id)
+        user_id, "log", log, response, lambda: _run_log_check(log.log_text, response, user_id)
     )
     if usage:
         response.headers["X-Usage"] = json.dumps(usage)
@@ -407,12 +410,11 @@ class LocalFinding(BaseModel):
     evidence: list[str] = []
 
 
-class ScanRequest(BaseModel):
+class ScanRequest(CheckRequest):
     report_text: str
     local_findings: list[LocalFinding] = []
     local_verdict: str = ""
     report_cut: bool = False  # the sender already left out the end of a long report
-    check_id: str | None = CHECK_ID
 
 
 @app.post("/scan")
@@ -426,13 +428,13 @@ def scan_report(req: ScanRequest, response: Response, user_id: str = Depends(ver
     then charge one check.
     """
     report = req.report_text.strip()
-    if not report:
+    if not report and not req.repeat:
         raise HTTPException(status_code=400, detail="The report is empty.")
     report_cut = req.report_cut or len(report) > MAX_SCAN_CHARS
     report = report[:MAX_SCAN_CHARS]
 
     opinion, usage = answer_once(
-        user_id, "scan", req.check_id, response, lambda: _run_scan(report, req.local_findings, user_id, report_cut)
+        user_id, "scan", req, response, lambda: _run_scan(report, req.local_findings, user_id, report_cut)
     )
     return {**opinion, "usage": usage}
 
@@ -490,15 +492,8 @@ def _run_scan(
 
 @app.get("/")
 async def root():
-    """
-    Health check. "repeat_minutes" tells the page that a check number is charged once, and for how long;
-    "server" changes with every restart, which forgets the kept answers.
-    """
-    return {
-        "message": "PacketCheck API is running",
-        "repeat_minutes": repeats.KEEP_ANSWER_SECONDS // 60,
-        "server": repeats.SERVER,
-    }
+    """Health check endpoint."""
+    return {"message": "PacketCheck API is running"}
 
 
 @app.get("/auth-check")
