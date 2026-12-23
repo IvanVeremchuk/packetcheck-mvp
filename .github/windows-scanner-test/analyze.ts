@@ -49,6 +49,8 @@ export type ScanResult = {
   findings: Finding[];
   verdict: Verdict;
   gaps: Gap[];
+  /** In the words of our scanner: the steps that gave no data. */
+  unchecked?: string;
 };
 
 /** What a report does not show. With a gap, "nothing found" never means "all clear" (see verdict.ts). */
@@ -57,6 +59,7 @@ export type Gap =
   | "no-listen" // no open ports: made without -a, or only a part was pasted
   | "no-conns" // no live connections
   | "cut" // our scanner's first or last lines are missing
+  | "unchecked" // our scanner says that some of its steps gave no data
   | "part-list" // our scanner did not get the whole list of connections from the system
   | "lines" // some lines look like connections but could not be read
   | "port-names" // an open port has a name we do not know instead of a number
@@ -294,6 +297,7 @@ type Extra = {
   elevated?: boolean;
   allConnections?: boolean;
   adminsUnknown?: boolean;
+  unchecked?: string;
 };
 
 /** What parsing noticed about the text itself. */
@@ -319,6 +323,7 @@ function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: 
         if (f[1] === "os") os = rest(2);
         if (f[1] === "seconds") extra.complete = true;
         if (f[1] === "admins") extra.adminsUnknown = f[2] === "unknown";
+        if (f[1] === "unchecked") extra.unchecked = rest(2).slice(0, 300);
         if (f[1] === "connections") extra.allConnections = f[2] === "all";
         if (f[1] === "elevated") extra.elevated = f[2] === "1";
         break;
@@ -1015,6 +1020,7 @@ export function analyze(input: string): ScanResult {
     if (conns.length === 0) gaps.push("no-conns");
     if (format === "packetcheck" && (!extra.complete || extra.elevated === undefined)) gaps.push("cut");
     if (extra.allConnections === false) gaps.push("part-list");
+    if (extra.unchecked) gaps.push("unchecked");
     if (notes.unread > 0) gaps.push("lines");
     if (notes.portNames.size > 0) gaps.push("port-names");
     const ownLsof = format === "lsof" && notes.users.size === 1 && !notes.users.has("root");
@@ -1043,6 +1049,7 @@ export function analyze(input: string): ScanResult {
     findings: list,
     verdict,
     gaps,
+    unchecked: extra.unchecked,
   };
 }
 

@@ -85,6 +85,9 @@ function ScanAll {
     Scan 'line' 'powershell' "-Command `"Get-Content -Raw '$scanner' | Invoke-Expression`""
     # The parts that only old PCs use: these two commands give nothing there.
     Scan 'old-way' 'powershell' "-ExecutionPolicy Bypass -Command `"function Get-NetTCPConnection {}; function Get-LocalGroupMember {}; & '$scanner'`""
+    # A step that brings no data. The window must name it, and must not say that nothing was found.
+    Scan 'no-tasks' 'powershell' "-ExecutionPolicy Bypass -Command `"function Get-ScheduledTask {}; & '$scanner'`""
+    Scan 'no-conns' 'powershell' "-ExecutionPolicy Bypass -Command `"function Get-NetTCPConnection {}; function netstat {}; & '$scanner'`""
     Scan 'ps7' 'pwsh' "-ExecutionPolicy Bypass -File `"$scanner`""
   }
   finally {

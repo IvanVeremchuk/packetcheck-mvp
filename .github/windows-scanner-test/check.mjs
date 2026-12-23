@@ -6,11 +6,14 @@ import { analyze } from "./analyze.ts";
 import { verdictText } from "./verdict.ts";
 
 // The version of packetcheck-scan.ps1 that this test is about.
-const SHA256 = "392a4041cd436bc080b28c3f6e2bfb2039f413650ae32ecee77497bb7d16e5c3";
+const SHA256 = "4eb36738ff5d6f11eee3638c1416a09968deee9a5fe38dfb349d8c755a1d687c";
 const RUNS = {
   blocked: "all names are held open, Windows PowerShell 5.1", held: "the old report is held open, Windows PowerShell 5.1",
   file: "downloaded file, Windows PowerShell 5.1", line: "short line, Windows PowerShell 5.1", "old-way": "old way, Windows PowerShell 5.1", ps7: "downloaded file, PowerShell 7",
+  "no-tasks": "the list of tasks brings no data, Windows PowerShell 5.1", "no-conns": "the list of connections brings no data, Windows PowerShell 5.1",
 };
+// What the window must name when a step brings no data.
+const MISSING = { "no-tasks": "scheduled tasks", "no-conns": "open ports, live connections" };
 
 const folder = process.argv[2];
 const get = (name) => (existsSync(join(folder, name)) ? readFileSync(join(folder, name), "utf8").replace(/\0/g, "").replace(/^[\uFEFF\uFFFD]+/, "") : undefined);
@@ -67,6 +70,14 @@ for (const as of ["admin", "user"]) {
     const steps = [1, 2, 3, 4, 5, 6].filter((n) => consoleText.includes(`[${n}/6]`)).length;
     say(steps === 6 && /Done in [\d.,]+ s\./.test(consoleText), `the window shows all steps (${steps} of 6) and "Done in"`);
 
+    // The window breaks long lines, so compare without spaces.
+    const window = consoleText.replace(/\s/g, "");
+    const named = window.match(/Couldnotbechecked:(.*?)\.Sowecan'tsayallclearhere/)?.[1];
+    if (MISSING[run]) {
+      say(named !== undefined && named.includes(MISSING[run].replace(/\s/g, "")), `the window says that this could not be checked: ${MISSING[run]}`);
+      say(!window.includes("Noobviousremoteaccess"), 'the window does not say "No obvious remote access spotted"');
+    } else say(named === undefined || null, "every step brought data");
+
     const text = get(`${as}-${run}.txt`);
     if (run === "held") say(get(`${as}-held.held.txt`)?.trim() === "1 held, 0 changed", "the old report is unchanged");
     if (run === "blocked") {
@@ -89,10 +100,17 @@ for (const as of ["admin", "user"]) {
     say(/^#PACKETCHECK v1 os=windows/.test(text) && last[0] === "INFO" && last[1] === "seconds", "the report has its first and its last line");
     say(of("INFO", "elevated")[0]?.[2] === (as === "admin" ? "1" : "0"), `the scanner knows that this is ${as === "admin" ? "an administrator" : "a normal user"}`);
 
+    if (MISSING[run]) {
+      const result = analyze(text);
+      const gap = run === "no-tasks" ? "unchecked" : "no-listen";
+      say(result.verdict !== "clear" && result.gaps.includes(gap), `the checker of the site does not say "all clear" (${result.verdict}, gaps: ${result.gaps.join(", ")})`);
+      continue;
+    }
+
     const listen = of("LISTEN");
     const conns = of("CONN");
-    const named = [...listen.map((row) => row[5]), ...conns.map((row) => row[8])].filter(Boolean).length;
-    say(listen.length > 1 && conns.length > 1, `${listen.length} open ports, ${conns.length} live connections, ${named} of ${listen.length + conns.length} with a program name`);
+    const withName = [...listen.map((row) => row[5]), ...conns.map((row) => row[8])].filter(Boolean).length;
+    say(listen.length > 1 && conns.length > 1, `${listen.length} open ports, ${conns.length} live connections, ${withName} of ${listen.length + conns.length} with a program name`);
     say(listen.some((row) => row[3] === String(own?.port) && /^powershell/i.test(row[5])), "our own open port is there, with the name of its program");
     say(conns.some((row) => row[3] === String(own?.live) && row[6] === "Established"), "our own live connection is there");
     say(!conns.some((row) => row[3] === String(own?.closing) || row[5] === String(own?.closing)), "our own closing connection is left out");

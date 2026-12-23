@@ -88,7 +88,7 @@ else {
 
 Write-Host '  [2/6] Remote Desktop and active sessions' -ForegroundColor Gray
 $ts = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
-if ($ts) { Emit @('RDP', 'enabled', $(if ($ts.fDenyTSConnections -eq 0) { 1 } else { 0 })) }
+if ($ts -and $null -ne $ts.fDenyTSConnections) { Emit @('RDP', 'enabled', $(if ($ts.fDenyTSConnections -eq 0) { 1 } else { 0 })) }
 $rdpTcp = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
 if ($rdpTcp) {
   Emit @('RDP', 'port', $rdpTcp.PortNumber)
@@ -141,7 +141,8 @@ foreach ($dir in $startupDirs) {
   if (-not $dir) { continue }
   foreach ($f in (Get-ChildItem -LiteralPath $dir -File)) { Emit @('AUTORUN', 'StartupFolder', $f.Name, $f.FullName) }
 }
-foreach ($t in (Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\*' -and $_.State -ne 'Disabled' })) {
+$tasks = Get-ScheduledTask
+foreach ($t in ($tasks | Where-Object { $_.TaskPath -notlike '\Microsoft\*' -and $_.State -ne 'Disabled' })) {
   foreach ($a in $t.Actions) {
     if ($a.Execute) { Emit @('TASK', "$($t.TaskPath)$($t.TaskName)", "$($a.Execute) $($a.Arguments)".Trim()) }
   }
@@ -179,6 +180,16 @@ if ($pref) {
   }
 }
 
+# Errors are silent here. So name the steps that gave no data: Windows always has something in each of these lists.
+$unchecked = New-Object System.Collections.Generic.List[string]
+if (-not ($out -like "RDP`tenabled`t*")) { $unchecked.Add('Remote Desktop setting') }
+if ($procs.Count -eq 0) { $unchecked.Add('running programs') }
+if (-not ($out -like "SERVICE`t*")) { $unchecked.Add('services') }
+if (-not $tasks) { $unchecked.Add('scheduled tasks') }
+if ($out -contains "INFO`tadmins`tunknown") { $unchecked.Add('administrator accounts') }
+if (-not $sessions -and $out -contains "RDP`tenabled`t1") { $unchecked.Add('who is signed in') }
+if ($unchecked.Count -gt 0) { Emit @('INFO', 'unchecked', ($unchecked -join ', ')) }
+
 $seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
 Emit @('INFO', 'seconds', $seconds)
 
@@ -197,6 +208,9 @@ if ($tools.Count -gt 0) { $notes.Add("Remote-control software found: $($tools -j
 
 Write-Host ''
 Write-Host "  Done in $seconds s. $($listen.Count) open ports, $($conns.Count) live connections." -ForegroundColor Green
+if ($listen.Count -eq 0) { $unchecked.Add('open ports') }
+if ($conns.Count -eq 0) { $unchecked.Add('live connections') }
+if ($unchecked.Count -gt 0) { $notes.Add("Could not be checked: $($unchecked -join ', '). So we can't say all clear here.") }
 if ($notes.Count -eq 0) {
   Write-Host '  No obvious remote access spotted in the quick check.' -ForegroundColor Green
 }
