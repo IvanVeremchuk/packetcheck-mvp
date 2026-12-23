@@ -12,7 +12,7 @@ export function Mark() {
         <rect x="14.6" y="5" width="2.4" height="5" rx="1" fill="#f3f2ee" />
         <circle cx="14" cy="15.5" r="2.2" fill="#0f6b46" />
       </svg>
-      PacketCheck
+      <span className="pc-mark__name">PacketCheck</span>
     </Link>
   );
 }

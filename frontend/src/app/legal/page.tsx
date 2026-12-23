@@ -18,7 +18,7 @@ export default function LegalPage() {
       <main id="main" className="pc-wrap pc-docs">
         <article className="pc-legal">
           <h1>Privacy and terms</h1>
-          <p className="pc-legal__date">Last updated 22 December 2026</p>
+          <p className="pc-legal__date">Last updated 23 December 2026</p>
 
           <h2>What stays on your computer</h2>
           <p>
@@ -41,7 +41,7 @@ export default function LegalPage() {
             </li>
             <li>The public IP addresses in it are looked up on AbuseIPDB to check their reputation.</li>
             <li>
-              We do not save the report. The answer stays in our server&apos;s memory for about 10 minutes, so
+              We do not save the report or the log. The answer stays in our server&apos;s memory for about 10 minutes, so
               you can get it again if the connection drops. It is not written to a file or a database.
               Our providers handle the data under their own
               privacy policies.

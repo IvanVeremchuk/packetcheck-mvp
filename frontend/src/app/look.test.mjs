@@ -54,9 +54,10 @@ test("a phone is not asked which system it runs", () => {
 });
 
 test("on a phone the top bar keeps only what fits", () => {
-  // Measured in a browser from 320 to 430 px: the name, "Guides", "Pricing" and "Sign in" need 383 px,
-  // and the name, "Guides", "Your checks" and the account button need 399 px.
-  assert.match(css, /@media \(max-width: 430px\) \{[^}]*(?:\{[^}]*\}[^}]*)*\.pc-top__in:has\(\.pc-top__account a\) nav \{ display: none; \}/);
+  // Measured in a browser from 320 to 430 px: the name, "Guides", "Pricing" and "Sign in" need 383 px.
+  // Signed in, the name, "Guides", "Your checks" and the 44 px account button need 455 px with the page's
+  // margins (the rule stood at 430 px before, and 431 to 455 px was up to 24 px too wide).
+  assert.match(css, /@media \(max-width: 460px\) \{[^}]*(?:\{[^}]*\}[^}]*)*\.pc-top__in:has\(\.pc-top__account a\) nav \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 389px\) \{[^}]*\.pc-top__in:has\(\.pc-signin\) nav \.is-mid \{ display: none; \}/);
 });
 
@@ -102,7 +103,32 @@ test("tabs answer to the arrow keys, and a code box that scrolls can be reached 
     assert.match(text, /role="tablist"[^>]*onKeyDown=\{tabKeys\}/, file);
     assert.equal((text.match(/role="tab"/g) ?? []).length, (text.match(/tabIndex=\{[^}]*\? 0 : -1\}/g) ?? []).length, `${file}: only the chosen tab is a Tab stop`);
   }
-  assert.match(read("../components/tabKeys.ts"), /ArrowRight[\s\S]*ArrowLeft[\s\S]*Home[\s\S]*End/);
-  assert.match(read("../lib/guides.tsx"), /const Cmd = [^;]*<ScrollBox>/);
+  const keys = read("../components/tabKeys.ts");
+  assert.match(keys, /ArrowRight[\s\S]*ArrowLeft[\s\S]*Home[\s\S]*End/);
+  // Up and Down belong to the page: with a tab in focus they still scroll it.
+  assert.doesNotMatch(keys.replace(/\/\*[\s\S]*?\*\//g, ""), /ArrowUp|ArrowDown/);
+  assert.match(read("../lib/guides.tsx"), /const Cmd = [^\n]*<ScrollBox name=\{name\}>/);
   assert.match(read("../components/ScrollBox.tsx"), /tabIndex=\{scrolls \? 0 : undefined\}/);
+});
+
+test("on the smallest phones the top bar keeps the page's side margin", () => {
+  // Measured at 300 to 1024 px, signed in and out, with the account button at its real 44 px: the bar's
+  // last piece ends where the page content ends. At 320 px signed in it was 25 px over (page 325 px wide).
+  const small = css.match(/@media \(max-width: 350px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.match(small, /\.pc-top__in:has\(\.pc-top__account a\) \.pc-mark__name \{[^}]*clip-path/);
+  assert.match(small, /\.pc-top__account \.pc-signin \{ padding: 0 8px; \}/);
+  // Signed in, "Pricing" leaves the bar up to 540 px: with it the bar needs 531 px.
+  assert.match(css, /@media \(max-width: 540px\) \{[^}]*\.pc-top__in:has\(\.pc-top__account a\) nav \.is-mid \{ display: none; \}/);
+  const chrome = read("../components/landing/Chrome.tsx");
+  assert.match(chrome, /aria-label="PacketCheck home"/);
+  assert.match(chrome, /<span className="pc-mark__name">PacketCheck<\/span>/);
+});
+
+test("two code boxes on one page get different spoken names", () => {
+  const guides = read("../lib/guides.tsx");
+  const netstat = guides.slice(guides.indexOf('slug: "read-netstat"'));
+  const names = [...netstat.slice(0, netstat.indexOf("slug:", 10)).matchAll(/<Cmd name="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(names.length, 2);
+  assert.equal(new Set(names).size, 2);
+  assert.match(read("../components/ScrollBox.tsx"), /name \?\? \(firstLine \? `Code: \$\{firstLine\}` : "Code"\)/);
 });

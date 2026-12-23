@@ -13,7 +13,7 @@ export type Guide = {
   body: ReactNode;
 };
 
-const Cmd = ({ children }: { children: string }) => <ScrollBox>{children}</ScrollBox>;
+const Cmd = ({ children, name }: { children: string; name?: string }) => <ScrollBox name={name}>{children}</ScrollBox>;
 
 const ScanNote = () => (
   <div data-ui className="pc-guide__cta">
@@ -221,7 +221,7 @@ const CORE: Guide[] = [
         </p>
 
         <h2>The columns</h2>
-        <Cmd>{`  Proto  Local Address        Foreign Address      State        PID
+        <Cmd name="Example of netstat output">{`  Proto  Local Address        Foreign Address      State        PID
   TCP    0.0.0.0:3389         0.0.0.0:0            LISTENING    1260
   TCP    192.168.1.24:49702   52.112.94.40:443     ESTABLISHED  9104`}</Cmd>
         <ul>
@@ -258,7 +258,7 @@ const CORE: Guide[] = [
         <h2>On Mac and Linux</h2>
         <p>The same ideas apply. These commands show listening ports and live connections with program names.
           Our free scanner needs no password.</p>
-        <Cmd>{`lsof -i -n -P          # macOS and Linux
+        <Cmd name="Commands for macOS and Linux">{`lsof -i -n -P          # macOS and Linux
 ss -tunap               # Linux (run with sudo to see every program)
 netstat -an             # macOS, without program names`}</Cmd>
 

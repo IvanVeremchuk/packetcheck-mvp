@@ -45,6 +45,16 @@ test("the scanner is never said to write nothing: it saves its report", () => {
   assert.match(readFileSync(new URL("../../public/scan/packetcheck-scan.ps1", import.meta.url), "utf8"), /Set-Content -Path \$file/);
 });
 
+test("/legal says that neither the report nor the log is saved, and the backend has nothing to save them with", () => {
+  const legal = read("../app/legal/page.tsx");
+  assert.match(legal, /We do not save the report or the log\./);
+  assert.match(legal, /Last updated 23 December 2026/);
+  for (const file of ["main.py", "utils.py", "repeats.py"]) {
+    const code = readFileSync(new URL(`../../../backend/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(code, /\bopen\(|\.write\(|sqlite|psycopg|redis|pymongo|boto3|logging\.|logger\./, file);
+  }
+});
+
 test("the bank step says which number not to call", () => {
   assert.match(read("../app/page.tsx"), /Use the number on the back of your card, not a number the caller gave you\./);
 });
