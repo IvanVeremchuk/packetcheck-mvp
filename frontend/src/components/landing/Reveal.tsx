@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
-// Children rise into place once when the block scrolls into view.
-// Without JavaScript (or with reduced motion) everything is simply visible.
+// Marks a block as "pending" until it scrolls into view, once. Only the sorting bar uses it, to show
+// the sorting happen. Without JavaScript, or with reduced motion, nothing is ever hidden or held back.
 export default function Reveal({ children, className = "" }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
 
