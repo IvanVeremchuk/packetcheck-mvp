@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useAuth, useUser, UserButton } from "@clerk/nextjs";
+import { useAuth, useUser } from "@clerk/nextjs";
 import posthog from "posthog-js";
 import "../landing.css";
 import { analyze, condenseForAI, type Condensed } from "@/lib/scan/analyze";
@@ -19,7 +19,7 @@ import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import { NOT_FOR_SALE, PAYMENTS_OPEN } from "@/lib/payments";
 import SubscribeButton from "@/components/SubscribeButton";
-import { Footer, Mark } from "@/components/landing/Chrome";
+import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { REPORT_KEY } from "@/components/landing/PasteChecker";
 
 type AnalysisResult = {
@@ -283,16 +283,9 @@ export default function AppPage() {
 
   return (
     <div className="pc pc-app">
-      <header className="pc-bar">
-        <Mark />
-        <nav aria-label="Main">
-          <Link href="/#scan">Download scanner</Link>
-          <Link href="/pricing">Pricing</Link>
-          <UserButton />
-        </nav>
-      </header>
+      <SiteHeader current="app" />
 
-      <main className="pc-app__main">
+      <main id="main" className="pc-wrap pc-app__main">
         <div className="pc-app__head">
           <div>
             <h1 className="pc-h2">Your checks</h1>
