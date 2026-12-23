@@ -1,7 +1,7 @@
 // Renders every card in cards.mjs to PNG (and the handout to PDF) with headless Chrome.
 // Usage: node marketing/src/render.mjs [name ...]
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -74,9 +74,34 @@ export async function launch() {
   return { page, close, waitFor };
 }
 
+// The typeface is the site's own (Atkinson Hyperlegible Next, SIL Open Font Licence). "next build" stores it in
+// frontend/.next/static; the images take it from there, so no font host is asked and no font file is kept twice.
+// Another build folder can be named with PC_SITE_BUILD=/path/to/.next
+const FACE = "Atkinson Hyperlegible Next";
+function siteFaces() {
+  const build = process.env.PC_SITE_BUILD ?? join(here, "..", "..", "frontend", ".next");
+  const found = [];
+  for (const sub of ["static/chunks", "static/css"]) {
+    const dir = join(build, sub);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".css")) continue;
+      const css = readFileSync(join(dir, name), "utf8");
+      for (const rule of css.match(/@font-face\{[^}]*\}/g) ?? []) {
+        if (!rule.includes(FACE) || rule.includes("Fallback")) continue;
+        found.push(rule.replace(/url\(([^)]+)\)/g, (_, u) => `url(${pathToFileURL(join(dir, u.replace(/["']/g, ""))).href})`));
+      }
+    }
+  }
+  if (!found.length) throw new Error(`No ${FACE} in ${build}. Build the site once (npm run build in frontend/), or set PC_SITE_BUILD.`);
+  return [...new Set(found)].join("\n");
+}
+let faces;
+
 export function docFor(card) {
+  faces ??= siteFaces();
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<link href="https://api.fontshare.com/v2/css?f[]=switzer@400,500&display=swap" rel="stylesheet">
+<style>${faces}</style>
 <link rel="stylesheet" href="../cards.css">
 <style>html,body{width:${card.w}px;height:${card.h}px}${card.transparent ? "html,body{background:transparent!important}" : ""}</style>
 </head><body>${card.html()}</body></html>`;
@@ -89,13 +114,13 @@ export async function open(b, card, scale = 1) {
   const loaded = b.waitFor("Page.loadEventFired");
   await b.page("Page.navigate", { url: pathToFileURL(file).href });
   await loaded;
-  await b.page("Runtime.evaluate", { expression: "document.fonts.ready.then(() => document.fonts.check('500 20px Switzer'))", awaitPromise: true });
+  await b.page("Runtime.evaluate", { expression: `document.fonts.load('700 20px "${FACE}"').then(() => document.fonts.ready).then(() => document.fonts.check('700 20px "${FACE}"'))`, awaitPromise: true });
   // Report anything that spills out of its box, so overflow is caught before a human sees it.
   const { result } = await b.page("Runtime.evaluate", {
     returnByValue: true,
     expression: `(() => {
       const bad = [];
-      const font = document.fonts.check('500 20px Switzer');
+      const font = document.fonts.check('700 20px "Atkinson Hyperlegible Next"');
       for (const el of document.querySelectorAll('body *')) {
         const r = el.getBoundingClientRect();
         if (r.width && (r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5)) bad.push(el.tagName + '.' + el.className + ' ' + Math.round(r.right) + 'x' + Math.round(r.bottom));

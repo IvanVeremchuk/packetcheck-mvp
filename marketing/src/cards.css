@@ -1,30 +1,30 @@
-/* Shared look for PacketCheck marketing images. Values match frontend/src/app/landing.css. */
+/* Shared look for PacketCheck marketing images. Values match frontend/src/app/landing.css (the look of task 505). */
 :root {
-  --bg: #ddd6c6;
-  --surface: #d2cab8;
-  --ink: #2a2a26;
-  --muted: #4f4d45;
-  --deep: #2a2a26;
-  --on-deep: #e8e6e0;
-  --on-deep-muted: #b9b3a3;
-  --accent: #4f6238;
-  --field: #3f5a2a;
-  --ui-bg: #efeeea;
-  --ui-line: #cfc7b3;
-  --ui-text: #23231f;
-  --ui-muted: #5d5a50;
-  --high: #a8261b;
-  --high-bg: #f3dcd6;
-  --medium: #7a5a00;
-  --medium-bg: #f1e6c4;
-  --ok: #3f5a2a;
-  --ok-bg: #dde5cf;
+  --bg: #f3f2ee;
+  --surface: #ffffff;
+  --ink: #15181b;
+  --muted: #53575c;
+  --deep: #15181b;
+  --on-deep: #f3f2ee;
+  --on-deep-muted: #b9bcc0;
+  --accent: #0f6b46;
+  --field: #0f6b46;
+  --ui-bg: #ffffff;
+  --ui-line: #d3d0c7;
+  --ui-text: #15181b;
+  --ui-muted: #53575c;
+  --high: #b3261e;
+  --high-bg: #fbe3e0;
+  --medium: #7a5200;
+  --medium-bg: #f6e8c4;
+  --ok: #17663f;
+  --ok-bg: #dfeee5;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 100%; height: 100%; }
 body {
-  font-family: "Switzer", system-ui, sans-serif;
+  font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   background: var(--bg);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
@@ -34,21 +34,21 @@ body {
 .card--deep { background: var(--deep); color: var(--on-deep); }
 .card--field { background: var(--field); color: #fff; }
 
-.mark { display: inline-flex; align-items: center; gap: 0.55em; font-weight: 500; letter-spacing: -0.01em; }
+.mark { display: inline-flex; align-items: center; gap: 0.55em; font-weight: 700; letter-spacing: -0.02em; }
 .mark svg { width: 1.6em; height: 1.6em; display: block; }
 
-h1, .h { font-weight: 500; letter-spacing: -0.035em; line-height: 0.98; }
+h1, .h { font-weight: 700; letter-spacing: -0.03em; line-height: 1.02; }
 .lead { line-height: 1.35; letter-spacing: -0.005em; }
 .muted { color: var(--muted); }
 .card--deep .muted { color: var(--on-deep-muted); }
-.url { font-weight: 500; letter-spacing: -0.01em; }
+.url { font-weight: 700; letter-spacing: -0.01em; }
 
 /* Interface fragments, as on the site. */
 .ui { background: var(--ui-bg); color: var(--ui-text); border: 1px solid var(--ui-line); border-radius: 10px; }
-.term { background: #1f1f1c; color: #d9d6cc; border-radius: 10px; font-family: var(--mono); white-space: pre; line-height: 1.55; }
-.t-ok { color: #a9c48a; }
-.t-dim { color: #8f8b80; }
-.t-warn { color: #e2b45a; }
+.term { background: #15181b; color: #f3f2ee; border-radius: 12px; font-family: var(--mono); white-space: pre; line-height: 1.55; }
+.t-ok { color: #f3f2ee; }
+.t-dim { color: #b9bcc0; }
+.t-warn { color: #f3f2ee; font-weight: 700; }
 
 .pill { display: inline-block; font-size: 0.72em; font-weight: 500; padding: 0.22em 0.6em; border-radius: 999px; letter-spacing: 0.01em; }
 .pill--high { color: var(--high); background: var(--high-bg); }

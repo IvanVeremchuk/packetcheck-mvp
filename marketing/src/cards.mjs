@@ -4,11 +4,11 @@
 
 const MARK = (deep = false) => `
 <svg viewBox="0 0 28 28" aria-hidden="true">
-  <rect width="28" height="28" rx="6" fill="${deep ? "#ddd6c6" : "#2a2a26"}"/>
-  <path d="M8 9h12v7a6 6 0 0 1-12 0z" fill="${deep ? "#2a2a26" : "#ddd6c6"}"/>
-  <rect x="11" y="5" width="2.4" height="5" rx="1" fill="${deep ? "#2a2a26" : "#ddd6c6"}"/>
-  <rect x="14.6" y="5" width="2.4" height="5" rx="1" fill="${deep ? "#2a2a26" : "#ddd6c6"}"/>
-  <circle cx="14" cy="15.5" r="2.2" fill="#4f6238"/>
+  <rect width="28" height="28" rx="8" fill="${deep ? "#f3f2ee" : "#15181b"}"/>
+  <path d="M8 9h12v7a6 6 0 0 1-12 0z" fill="${deep ? "#15181b" : "#f3f2ee"}"/>
+  <rect x="11" y="5" width="2.4" height="5" rx="1" fill="${deep ? "#15181b" : "#f3f2ee"}"/>
+  <rect x="14.6" y="5" width="2.4" height="5" rx="1" fill="${deep ? "#15181b" : "#f3f2ee"}"/>
+  <circle cx="14" cy="15.5" r="2.2" fill="#0f6b46"/>
 </svg>`;
 
 const mark = (size, deep) => `<span class="mark" style="font-size:${size}px">${MARK(deep)}PacketCheck</span>`;

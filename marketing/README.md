@@ -70,6 +70,9 @@ Made on 30 October 2026, in three rounds. Nothing here has been posted, sent or 
 
 ## Remaking the images and video
 
+The images use the site's typeface from its last build, so run `npm run build` in `frontend/` once
+before the first render (or name another build folder with `PC_SITE_BUILD=/path/to/.next`).
+
 ```bash
 node marketing/src/render.mjs              # all images, or name some: node marketing/src/render.mjs og sq-1-steps
 node marketing/src/render.mjs carousel     # one group: brand, carousel, stories, infographic, guides
