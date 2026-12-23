@@ -53,8 +53,9 @@ test("a phone is not asked which system it runs", () => {
   assert.match(launcher, /Pick your computer's system/);
 });
 
-test("signed in on a phone, the top bar keeps only what fits", () => {
-  // "PacketCheck", "Guides", "Your checks" and the account button are wider than a 390 px screen.
-  assert.match(css, /@media \(max-width: 430px\) \{[^}]*\.pc-top__in:has\(\.pc-top__account a\) nav \{ display: none; \}/);
+test("on a phone the top bar keeps only what fits", () => {
+  // Measured in a browser from 320 to 430 px: the name, "Guides", "Pricing" and "Sign in" need 383 px,
+  // and the name, "Guides", "Your checks" and the account button need 399 px.
+  assert.match(css, /@media \(max-width: 430px\) \{[^}]*(?:\{[^}]*\}[^}]*)*\.pc-top__in:has\(\.pc-top__account a\) nav \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 389px\) \{[^}]*\.pc-top__in:has\(\.pc-signin\) nav \.is-mid \{ display: none; \}/);
 });
-

@@ -560,17 +560,21 @@ html.pc-going .pc main h1 { view-transition-name: none; }
   .pc-hero__actions .pc-btn { padding: 0 22px; }
 }
 @media (max-width: 400px) {
-  .pc-mark { font-size: 1.0625rem; gap: 8px; }
-  .pc-mark svg { width: 26px; height: 26px; }
-  .pc-top nav a, .pc-signin { padding: 0 8px; }
-  .pc-top__account .pc-signin, .pc-top__account a { padding: 0 12px; }
   .ui-tab { padding: 0 6px; font-size: 0.9375rem; }
   .pc-opinion { padding: 10px; }
 }
 @media (max-width: 430px) {
-  /* A phone, signed in: the bar keeps the name, "Your checks" and the account, and the footer has the rest.
-     With "Guides" beside them the bar was a few pixels wider than a 390 px screen. */
+  /* The top bar on a phone. It must never be wider than the screen, at any phone width (checked from 320 px up). */
+  .pc-mark { font-size: 1.0625rem; gap: 8px; }
+  .pc-mark svg { width: 26px; height: 26px; }
+  .pc-top nav a, .pc-signin { padding: 0 8px; }
+  .pc-top__account .pc-signin, .pc-top__account a { padding: 0 12px; }
+  /* Signed in: the bar keeps the name, "Your checks" and the account, and the footer has the rest. */
   .pc-top__in:has(.pc-top__account a) nav { display: none; }
+}
+@media (max-width: 389px) {
+  /* Signed out on a smaller phone: name, Guides and "Sign in". Pricing is in the footer. */
+  .pc-top__in:has(.pc-signin) nav .is-mid { display: none; }
 }
 @media (max-width: 350px) {
   .pc-top nav .is-mid { display: none; }
