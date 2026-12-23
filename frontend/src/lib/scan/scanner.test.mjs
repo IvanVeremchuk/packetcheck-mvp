@@ -70,6 +70,16 @@ test("the Windows scanner does not look for words that Windows translates", () =
   assert.match(script, /CloseWait\|FinWait\|LastAck/, "connections that are closing are not live");
 });
 
+test("the Windows scanner never says that a report was saved or copied when it was not", () => {
+  const script = readFileSync(new URL("../../../public/scan/packetcheck-scan.ps1", import.meta.url), "utf8");
+  // Errors are silent in this script, so each of these commands must stop at an error and be caught.
+  assert.match(script, /try \{ \$out \| Set-Content -Path \$file [^\n]*-ErrorAction Stop; \$saved = \$true; break \} catch/, "the next name after an error");
+  assert.match(script, /Set-Clipboard -ErrorAction Stop; \$copied = \$true \} catch/);
+  assert.match(script, /if \(\$saved\) \{ try \{ Start-Process -FilePath \$file \}/, "opens only what it saved");
+  assert.match(script, /if \(\$saved\) \{ Write-Host "  Report saved to: \$file"/);
+  assert.equal(script.match(/packetcheck-report/g).length, 1, "one place for the name");
+});
+
 test("a list from the system that failed or was cut never looks complete", () => {
   const heading = "State Recv-Q Send-Q Local Address:Port Peer Address:Port";
   const three = [heading, "tcp 0 0 0.0.0.0:631 0.0.0.0:* LISTEN", "tcp 0 0 192.168.1.20:50000 142.250.80.46:443 ESTABLISHED"];
