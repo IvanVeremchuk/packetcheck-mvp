@@ -50,7 +50,8 @@ export default function ScanLauncher() {
   const selfRaw = useSyncExternalStore(noSubscribe, readSelf, () => null);
   const phone = useSyncExternalStore(noSubscribe, onPhone, () => false);
   const [picked, setPicked] = useState<OS | null>(null);
-  const os: OS = picked ?? detectedOS ?? "windows";
+  // A phone tells us nothing about the computer that is to be checked, so there we do not guess its system.
+  const os: OS = picked ?? (phone ? null : detectedOS) ?? "windows";
   const detected = detectedOS !== null;
   const self = selfRaw
     ? { host: selfRaw.split("|")[0], port: selfRaw.split("|")[1], secure: selfRaw.split("|")[2] === "1" }
@@ -62,7 +63,7 @@ export default function ScanLauncher() {
     <div data-ui className="pc-launcher" id="scan">
       <div className="pc-launcher__head">
         <strong>Quick scan</strong>
-        <span className="ui-muted">{detected ? `${s.label} detected` : "Read-only · about 30 s"}</span>
+        <span className="ui-muted">{phone ? "Pick your computer's system" : detected ? `${s.label} detected` : "Read-only · about 30 s"}</span>
       </div>
 
       <div className="ui-tabs" role="tablist" aria-label="Your system">
