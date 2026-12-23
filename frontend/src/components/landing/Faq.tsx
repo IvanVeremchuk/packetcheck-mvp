@@ -31,7 +31,7 @@ const QA: Array<{ q: string; a: string }> = [
     a: "Paste it straight into the checker. It reads netstat -ano, netstat -an, netstat -tunap, ss -tunap and lsof -i -n -P. For one-line runs, use irm …/packetcheck-scan.ps1 | iex on Windows or curl -fsSL …/packetcheck-scan.sh | sh elsewhere.",
   },
   {
-    q: "When is an AI check charged?",
+    q: "When does an AI check count?",
     a: CHARGE_RULE,
   },
   {

@@ -8,7 +8,7 @@ import posthog from "posthog-js";
 import "../landing.css";
 import { analyze, condenseForAI, type Condensed } from "@/lib/scan/analyze";
 import {
-  addressSummary, CHARGE_RULE, cutSummary, IPV4_ONLY, lookupSummary, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES,
+  addressSummary, CHARGE_RULE_HERE, cutSummary, IPV4_ONLY, lookupSummary, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES,
   type AddressCount, type Lookups,
 } from "@/lib/checks";
 import {
@@ -19,6 +19,7 @@ import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
 import { NOT_FOR_SALE, PAYMENTS_OPEN } from "@/lib/payments";
 import SubscribeButton from "@/components/SubscribeButton";
+import { tabKeys } from "@/components/tabKeys";
 import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { REPORT_KEY } from "@/components/landing/PasteChecker";
 
@@ -242,7 +243,7 @@ export default function AppPage() {
       setResults(data);
       if (answer.askedAt) setLogNotice(`This is the answer to your check from ${time(answer.askedAt)}.`);
       else if (data.length === 0) setLogNotice(NO_ADDRESSES);
-      else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. You were not charged. Try again later.");
+      else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. No check was used. Try again later.");
       posthog.capture("analysis_completed", { result_count: data.length });
     } catch (error) {
       if (error instanceof LeftPage) return;
@@ -262,7 +263,7 @@ export default function AppPage() {
     <p className="pc-app__partial" style={{ margin: 0 }}>{NOT_FOR_SALE}</p>
   );
 
-  const costHint = buyMore && !PAYMENTS_OPEN ? "" : `Uses 1 check. ${CHARGE_RULE}`;
+  const costHint = buyMore && !PAYMENTS_OPEN ? "" : CHARGE_RULE_HERE;
 
   const [portalBusy, setPortalBusy] = useState(false);
   const [portalError, setPortalError] = useState<string | null>(null);
@@ -304,11 +305,11 @@ export default function AppPage() {
             </p>
             {portalError ? <p className="pc-app__error" role="alert">{portalError}</p> : null}
           </div>
-          <div className="ui-tabs pc-app__tabs" data-ui role="tablist" aria-label="Check type">
-            <button role="tab" type="button" className="ui-tab" aria-selected={tab === "scan"} onClick={() => setTab("scan")}>
+          <div className="ui-tabs pc-app__tabs" data-ui role="tablist" aria-label="Check type" onKeyDown={tabKeys}>
+            <button role="tab" type="button" className="ui-tab" aria-selected={tab === "scan"} tabIndex={tab === "scan" ? 0 : -1} onClick={() => setTab("scan")}>
               Remote-access scan
             </button>
-            <button role="tab" type="button" className="ui-tab" aria-selected={tab === "logs"} onClick={() => setTab("logs")}>
+            <button role="tab" type="button" className="ui-tab" aria-selected={tab === "logs"} tabIndex={tab === "logs" ? 0 : -1} onClick={() => setTab("logs")}>
               Server log IPs
             </button>
           </div>

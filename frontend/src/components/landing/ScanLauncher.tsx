@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import posthog from "posthog-js";
 import { SCANNERS, type OS } from "@/lib/scan/scanners";
 import Breakable from "./Breakable";
+import { tabKeys } from "../tabKeys";
 
 export function detectOS(): OS {
   if (typeof navigator === "undefined") return "windows";
@@ -67,7 +68,7 @@ export default function ScanLauncher() {
         <span className="ui-muted">{phone ? "Pick your computer's system" : detected ? `${s.label} detected` : "Read-only · about 30 s"}</span>
       </div>
 
-      <div className="ui-tabs" role="tablist" aria-label="Your system">
+      <div className="ui-tabs" role="tablist" aria-label="Your system" onKeyDown={tabKeys}>
         {(Object.keys(SCANNERS) as OS[]).map((key) => (
           <button
             key={key}
@@ -75,6 +76,7 @@ export default function ScanLauncher() {
             type="button"
             className="ui-tab"
             aria-selected={os === key}
+            tabIndex={os === key ? 0 : -1}
             onClick={() => setPicked(key)}
           >
             {SCANNERS[key].label}

@@ -2,7 +2,7 @@ import "../landing.css";
 import Breakable from "@/components/landing/Breakable";
 import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { SCANNERS } from "@/lib/scan/scanners";
-import { CHARGE_RULE, IPV4_ONLY, MAX_ADDRESSES, MAX_EXPLANATIONS } from "@/lib/checks";
+import { CHARGE_RULE_API, IPV4_ONLY, MAX_ADDRESSES, MAX_EXPLANATIONS } from "@/lib/checks";
 import { pageMeta } from "@/lib/meta";
 
 export const metadata = pageMeta({
@@ -67,6 +67,12 @@ export default function DocsPage() {
             administrator rights. Without them, the report cannot name some programs of the system (macOS and
             Linux) or show antivirus exclusions (Windows).
           </p>
+          <p className="pc-docs__note">
+            Many Windows PCs block scripts by default; <code>-ExecutionPolicy Bypass</code> lifts that block
+            for this one run only, changes no Windows setting and gives the script no extra rights, and the
+            script itself only reads, saves one text file (<code>packetcheck-report.txt</code> on your
+            Desktop), copies it to the clipboard and opens it. A work PC&apos;s own policy can still block it.
+          </p>
         </section>
 
         <section aria-labelledby="checks-title" className="pc-docs__block">
@@ -101,7 +107,7 @@ export default function DocsPage() {
           <h2 id="api-title">API</h2>
           <p className="pc-docs__lead">
             Both endpoints need <code>Authorization: Bearer &lt;Clerk session token&gt;</code> and use one AI
-            check each. {CHARGE_RULE} An account can have one check running; a second one gets a 409 answer. You can add your
+            check each. {CHARGE_RULE_API} An account can have one check running; a second one gets a 409 answer. You can add your
             own random <code>check_id</code> (8 to 64 letters, digits or dashes). The same number gives the first
             answer again for about 10 minutes, even with a different text, and uses no second check. Add{" "}
             <code>&quot;repeat&quot;: true</code> to only ask for that answer: if it is gone you get a 404 answer and nothing runs.
@@ -120,11 +126,11 @@ export default function DocsPage() {
             </div>
             <div>
               <strong><code>POST {API}/analyze</code></strong>
-              <p>IP reputation for the first {MAX_ADDRESSES} public IPv4 addresses in a server log (SSH, firewall, web server). {IPV4_ONLY} Not charged if it finds no public IPv4 addresses or every lookup fails.</p>
+              <p>IP reputation for the first {MAX_ADDRESSES} public IPv4 addresses in a server log (SSH, firewall, web server). {IPV4_ONLY} Uses no check if it finds no public IPv4 addresses or every lookup fails.</p>
               <pre><code>{`{
   "log_text": "Feb 03 10:12:01 server sshd[1234]: Failed password for root from 192.0.2.1"
 }`}</code></pre>
-              <p>Returns each checked address with its country, AbuseIPDB score and number of reports in the last 90 days, and an AI explanation for the {MAX_EXPLANATIONS} highest scores over 50. The <code>X-Addresses</code> header says how many addresses were found and checked. When a check was charged, the <code>X-Usage</code> header holds what is left.</p>
+              <p>Returns each checked address with its country, AbuseIPDB score and number of reports in the last 90 days, and an AI explanation for the {MAX_EXPLANATIONS} highest scores over 50. The <code>X-Addresses</code> header says how many addresses were found and checked. When a check was used, the <code>X-Usage</code> header holds what is left.</p>
             </div>
           </div>
         </section>

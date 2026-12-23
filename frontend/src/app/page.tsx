@@ -47,7 +47,7 @@ export default function Home() {
             <h2 id="aid-title">Just let a caller into your computer?</h2>
             <ol>
               <li><span><b>Disconnect it.</b> Turn off Wi-Fi or unplug the network cable.</span></li>
-              <li><span><b>Call your bank.</b> Use the number on the back of your card.</span></li>
+              <li><span><b>Call your bank.</b> Use the number on the back of your card, not a number the caller gave you.</span></li>
               <li><span><b>Change your passwords</b> from another device. Start with your email.</span></li>
             </ol>
             <Link href="/guides/someone-accessed-my-computer" className="pc-link">The first hour, step by step</Link>
@@ -69,7 +69,7 @@ export default function Home() {
               <p>
                 <b>To begin,</b> download the scanner for your system and run it. It reads your open
                 ports, live connections, Remote Desktop settings, remote-control apps, startup entries and
-                admin accounts. It writes nothing and sends nothing.
+                admin accounts. It changes nothing and sends nothing.
               </p>
               <figure className="pc-example">
                 <figcaption>{NOT_YOURS}</figcaption>

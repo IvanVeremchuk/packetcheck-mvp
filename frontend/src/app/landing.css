@@ -246,7 +246,7 @@
 .pc-result__next { justify-self: start; margin: 4px 0 6px; }
 .pc-result__missing { background: var(--card); border-radius: var(--r-m, 14px); padding: 14px 16px; }
 .pc-result__verdict .ui-muted { font-size: var(--step-small); }
-.pc-result__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pc-result__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .pc-result__list > li { transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
 /* A result comes from the box the report was pasted into: from the left on a wide screen, from above on a phone. */
 .pc-result { --from-x: -16px; --from-y: 0px; }
@@ -262,8 +262,9 @@
 .pc-finding summary::-webkit-details-marker { display: none; }
 .pc-finding summary::after { content: ""; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--dur-fast) var(--ease-out); }
 .pc-finding[open] summary::after { transform: rotate(225deg) translate(-2px, -2px); }
-.pc-finding__title { font-weight: 700; }
-.pc-finding__body { padding: 0 16px 16px; display: grid; gap: 10px; }
+/* A full IPv6 address is one word of 39 letters: it has to break, or it pushes the page wider than a phone. */
+.pc-finding__title { font-weight: 700; overflow-wrap: anywhere; }
+.pc-finding__body { padding: 0 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
 .pc-finding__body code { display: block; background: var(--card); padding: 8px 10px; border-radius: 6px; font-size: 0.8125rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pc-result__foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; color: var(--muted); }
 
@@ -383,7 +384,7 @@
 .pc-app__out > [data-ui] > .pc-result .pc-finding { background: var(--card); }
 .pc-app__out > [data-ui] > .pc-result .pc-finding__body code { background: var(--paper); }
 .pc-app__out .pc-result__verdict--empty { background: var(--card); border-radius: var(--r-xl); padding: clamp(20px, 2.2vw, 28px); }
-.pc-opinion { padding: clamp(12px, 1.6vw, 20px); display: grid; gap: 16px; }
+.pc-opinion { padding: clamp(12px, 1.6vw, 20px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
 /* The answer comes from the side of the button that asked for it. */
 .pc-opinion > .pc-result__verdict { animation: none; }
 .pc-opinion { --from-x: -24px; --from-y: 0px; transform-origin: 0 30%; transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out); }

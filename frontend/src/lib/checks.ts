@@ -1,7 +1,17 @@
 // One wording for what a check costs, used on /legal, /docs, the FAQ and in the app. It has to match
 // backend/main.py: the check is charged at the end, before the answer travels back to the visitor.
-export const CHARGE_RULE =
-  "A check is charged when the answer is ready. If the check fails, you are not charged. If you close the page or lose the connection before the answer arrives, the check is still used.";
+// Visitors read "takes from your count", not "charged": most of them are on free checks, and "charged" sounds like money.
+const COUNTED =
+  "once the answer is ready; a failed check takes none. If you close the page or lose the connection before the answer arrives, it still takes one";
+// backend/repeats.py keeps an answer for KEEP_SECONDS (10 minutes). The page keeps the check's number in the
+// tab's own storage (lib/backend.ts), so a new tab cannot ask for it: that is why this says "in the same tab".
+const SAME_AGAIN = "pressing Try again in the same tab within about 10 minutes brings that answer without using another";
+/** FAQ and /legal. */
+export const CHARGE_RULE = `An AI check takes 1 check from your count ${COUNTED}; ${SAME_AGAIN}.`;
+/** Next to the button that starts a check. */
+export const CHARGE_RULE_HERE = `This takes 1 check from your count ${COUNTED}; ${SAME_AGAIN}.`;
+/** /docs, for the API: there the next sentences say how a check_id gives the answer again. */
+export const CHARGE_RULE_API = `An AI check takes 1 check from your count ${COUNTED}.`;
 
 // Same numbers as MAX_IP_LOOKUPS and MAX_IP_EXPLANATIONS in backend/main.py.
 export const MAX_ADDRESSES = 12;
@@ -10,7 +20,7 @@ export const MAX_EXPLANATIONS = 3;
 // Lookups read IPv4 only (extract_ips in backend/utils.py), so a log or report can hold more than we checked.
 export const IPV4_ONLY = "Only IPv4 addresses are read. IPv6 addresses are not checked.";
 export const NO_ADDRESSES =
-  "No public IPv4 addresses found. IPv6 addresses are not checked yet, so this does not mean the log is clean. You were not charged.";
+  "No public IPv4 addresses found. IPv6 addresses are not checked yet, so this does not mean the log is clean. No check was used.";
 
 export type AddressCount = { found: number; checked: number };
 

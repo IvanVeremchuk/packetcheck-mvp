@@ -76,3 +76,33 @@ test("\"We can't say all clear\" shows what to do first and what is missing in a
   assert.match(css, /\.pc-result__missing \{/);
 });
 
+
+test("a full IPv6 address in a finding or in the AI answer breaks instead of widening the page", async () => {
+  // Measured in a browser from 320 to 1440 px: before these rules the page was 435 px (finding) and 490 px
+  // (AI answer) wide on a 390 px phone. The address is one word of 39 letters, so it must be allowed to
+  // break, and the grid column it sits in must be allowed to be narrower than its longest word.
+  const { analyze } = await import("../lib/scan/analyze.ts");
+  const address = "2001:0db8:85a3:0000:0000:8a2e:0370:7334";
+  const result = analyze(`  Proto  Local Address  Foreign Address  State  PID
+  TCP    [::]:4444      [::]:0           LISTENING    6120
+  TCP    [fe80::1c2d:3e4f:5a6b:7c8d%12]:51515   [${address}]:4444   ESTABLISHED   6120\n`);
+  const shown = result.findings.filter((f) => f.severity === "high").flatMap((f) => [f.title, ...(f.evidence ?? [])]);
+  assert.ok(shown.some((text) => text.includes(address)), "a red finding shows the whole address");
+
+  const rule = (selector) => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, "\\.")} \\{([^}]*)\\}`))?.[1] ?? "";
+  for (const column of [".pc-result__list", ".pc-finding__body", ".pc-opinion"])
+    assert.match(rule(column), /grid-template-columns: minmax\(0, 1fr\)/, `${column} may be narrower than its longest word`);
+  for (const text of [".pc-finding__title", ".pc-finding__body", ".pc-opinion"])
+    assert.match(rule(text), /overflow-wrap: anywhere/, `${text} breaks a long word`);
+});
+
+test("tabs answer to the arrow keys, and a code box that scrolls can be reached with the keyboard", () => {
+  for (const file of ["../components/landing/ScanLauncher.tsx", "./app/page.tsx"]) {
+    const text = read(file);
+    assert.match(text, /role="tablist"[^>]*onKeyDown=\{tabKeys\}/, file);
+    assert.equal((text.match(/role="tab"/g) ?? []).length, (text.match(/tabIndex=\{[^}]*\? 0 : -1\}/g) ?? []).length, `${file}: only the chosen tab is a Tab stop`);
+  }
+  assert.match(read("../components/tabKeys.ts"), /ArrowRight[\s\S]*ArrowLeft[\s\S]*Home[\s\S]*End/);
+  assert.match(read("../lib/guides.tsx"), /const Cmd = [^;]*<ScrollBox>/);
+  assert.match(read("../components/ScrollBox.tsx"), /tabIndex=\{scrolls \? 0 : undefined\}/);
+});

@@ -2,6 +2,7 @@
 // Each guide stands on its own: every step works without PacketCheck.
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ScrollBox } from "@/components/ScrollBox";
 
 export type Guide = {
   slug: string;
@@ -12,9 +13,7 @@ export type Guide = {
   body: ReactNode;
 };
 
-const Cmd = ({ children }: { children: string }) => (
-  <pre><code>{children}</code></pre>
-);
+const Cmd = ({ children }: { children: string }) => <ScrollBox>{children}</ScrollBox>;
 
 const ScanNote = () => (
   <div data-ui className="pc-guide__cta">
