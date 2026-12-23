@@ -61,7 +61,9 @@
 .pc p, .pc li, .pc dd { text-wrap: pretty; }
 :where(.pc) a { color: inherit; }
 .pc ::selection { background: var(--accent); color: var(--accent-ink); }
-.pc :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.pc :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.pc :where(a:not([class]), summary):focus-visible { border-radius: 4px; }
+.pc-band :focus-visible, .pc-foot :focus-visible { outline-color: var(--paper); }
 .pc code { font-family: var(--mono); font-size: 0.9em; }
 .pc b, .pc strong { font-weight: 700; }
 .pc button, .pc a, .pc summary, .pc label { touch-action: manipulation; }
