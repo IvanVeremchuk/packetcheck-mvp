@@ -62,7 +62,7 @@ export default function SubscribeButton({ label = "Subscribe", className, kind =
         {loading ? "Opening checkout…" : label}
       </button>
       {failed ? (
-        <p className="pc-app__error" role="alert">The checkout did not open. Nothing was charged. Please try again later.</p>
+        <p className="pc-app__error pc-payfail" role="alert">The checkout did not open. Nothing was charged. Please try again later.</p>
       ) : null}
     </>
   );

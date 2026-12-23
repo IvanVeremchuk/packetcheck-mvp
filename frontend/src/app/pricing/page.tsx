@@ -1,7 +1,6 @@
-import Link from "next/link";
 import "../landing.css";
 import PricingTable from "@/components/landing/PricingTable";
-import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
+import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { pageMeta } from "@/lib/meta";
 import { PRICE_TEXT } from "@/lib/payments";
 
@@ -14,18 +13,9 @@ export const metadata = pageMeta({
 export default function PricingPage() {
   return (
     <div className="pc">
-      <header className="pc-bar">
-        <Mark />
-        <nav aria-label="Main">
-          <Link href="/#scan">Scanner</Link>
-          <Link href="/docs">Docs</Link>
-          <AccountLink />
-        </nav>
-      </header>
-      <main>
-        <div style={{ marginTop: "-6vw" }}>
-          <PricingTable headingLevel={1} />
-        </div>
+      <SiteHeader current="pricing" />
+      <main id="main" className="pc-pricingpage">
+        <PricingTable headingLevel={1} />
       </main>
       <Footer />
     </div>

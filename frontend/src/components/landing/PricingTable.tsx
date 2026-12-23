@@ -54,20 +54,22 @@ function Action({ plan }: { plan: Plan }) {
   if (plan.id === "pack") {
     return <SubscribeButton kind="pack" label="Buy 10 checks" className="pc-btn" />;
   }
-  return <SubscribeButton kind="pro" label="Start Pro" className="pc-btn" />;
+  return <SubscribeButton kind="pro" label="Start Pro" className="pc-btn pc-btn--ink" />;
 }
 
 export default function PricingTable({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) {
   const H = headingLevel === 1 ? "h1" : "h2";
   return (
-    <section className="pc-section" id="pricing" aria-labelledby="pricing-title">
-      <div className="pc-pricing">
+    <section className="pc-wrap pc-section" id="pricing" aria-labelledby="pricing-title">
+      <div className="pc-section__head">
+        <H className="pc-h2" id="pricing-title">{PRICE_TEXT.heading}</H>
+      </div>
+
+      <div className={`pc-pricing${PLANS.length === 1 ? " pc-pricing--single" : ""}`}>
         <table className="pc-ptable">
           <thead>
             <tr>
-              <th scope="col">
-                <H className="pc-h2" id="pricing-title">{PRICE_TEXT.heading}</H>
-              </th>
+              <td />
               {PLANS.map((p) => (
                 <th key={p.id} scope="col" className={p.pick ? "is-pick" : undefined}>
                   <span className="pc-plan">{p.name}</span>
@@ -100,7 +102,6 @@ export default function PricingTable({ headingLevel = 2 }: { headingLevel?: 1 | 
       </div>
 
       <div className="pc-plans-mobile">
-        <H className="pc-h2" style={{ marginBottom: 8 }}>{PRICE_TEXT.heading}</H>
         {PLANS.map((p) => (
           <div key={p.id} className={`pc-pmob${p.pick ? " is-pick" : ""}`}>
             <h3>{p.name}, {p.price}{p.period ? ` ${p.period}` : ""}</h3>
