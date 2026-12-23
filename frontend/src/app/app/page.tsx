@@ -11,7 +11,7 @@ import {
   addressSummary, CHARGE_RULE, cutSummary, IPV4_ONLY, lookupSummary, MAX_ADDRESSES, MAX_EXPLANATIONS, NO_ADDRESSES,
   type AddressCount, type Lookups,
 } from "@/lib/checks";
-import { backend, CheckError, WAITING_TEXT, type Waiting } from "@/lib/backend";
+import { backend, CheckError, LeftPage, WAITING_TEXT, type Waiting } from "@/lib/backend";
 import { checksLeft, countAgain, type ChecksLeft } from "@/lib/credits";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
 import ScanResultView from "@/components/scan/ScanResultView";
@@ -89,6 +89,13 @@ export default function AppPage() {
   useEffect(() => {
     if (isSignedIn) backend.wake();
   }, [isSignedIn]);
+  // Leaving the page stops a check that was not sent yet.
+  const leaving = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const page = new AbortController();
+    leaving.current = page;
+    return () => page.abort();
+  }, []);
   // Set while a check waits for the backend to start.
   const [waiting, setWaiting] = useState<Waiting>(null);
   const freshToken = useCallback(() => getToken({ skipCache: true }), [getToken]);
@@ -101,7 +108,7 @@ export default function AppPage() {
   }, []);
   useEffect(() => stopCounting, [stopCounting]);
   const countIfLost = useCallback(async (error: unknown) => {
-    if (!user || !(error instanceof CheckError) || !error.lost) return;
+    if (!user || !(error instanceof CheckError) || !error.lost || leaving.current?.signal.aborted) return;
     const round = ++countRound.current;
     const stopped = () => countRound.current !== round;
     setCounting(true);
@@ -169,13 +176,14 @@ export default function AppPage() {
           detail: f.detail,
           evidence: f.evidence,
         })),
-      }, freshToken, setWaiting);
+      }, freshToken, setWaiting, leaving.current?.signal);
       const data = answer.data as Opinion;
       setSent(condensed);
       setOpinion(data);
       if (data.usage) setUsage(data.usage);
       posthog.capture("scan_ai_completed", { verdict: data.verdict });
     } catch (error) {
+      if (error instanceof LeftPage) return;
       const failed = failure(error);
       setScanError(failed);
       void countIfLost(error);
@@ -224,7 +232,7 @@ export default function AppPage() {
     setResults([]);
     try {
       posthog.capture("analysis_started");
-      const answer = await backend.check("/analyze", { log_text: logText }, freshToken, setWaiting);
+      const answer = await backend.check("/analyze", { log_text: logText }, freshToken, setWaiting, leaving.current?.signal);
       const data = answer.data as AnalysisResult[];
       // Sent only when a check was charged, so the "checks left" line is right without a reload.
       const left = answer.headers.get("X-Usage");
@@ -236,6 +244,7 @@ export default function AppPage() {
       else if (data.every((row) => row.error)) setLogNotice("None of the lookups worked. You were not charged. Try again later.");
       posthog.capture("analysis_completed", { result_count: data.length });
     } catch (error) {
+      if (error instanceof LeftPage) return;
       const failed = failure(error);
       setLogError(failed);
       void countIfLost(error);

@@ -490,8 +490,15 @@ def _run_scan(
 
 @app.get("/")
 async def root():
-    """Health check. "repeat_minutes" tells the page that a check number is charged once, and for how long."""
-    return {"message": "PacketCheck API is running", "repeat_minutes": repeats.KEEP_ANSWER_SECONDS // 60}
+    """
+    Health check. "repeat_minutes" tells the page that a check number is charged once, and for how long;
+    "server" changes with every restart, which forgets the kept answers.
+    """
+    return {
+        "message": "PacketCheck API is running",
+        "repeat_minutes": repeats.KEEP_ANSWER_SECONDS // 60,
+        "server": repeats.SERVER,
+    }
 
 
 @app.get("/auth-check")

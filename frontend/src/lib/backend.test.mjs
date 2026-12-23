@@ -2,11 +2,14 @@
 // "after 3 seconds" is 150 ms here, "give up after 120 seconds" is 6,000 ms.
 import assert from "node:assert/strict";
 import http from "node:http";
-import { before, test } from "node:test";
-import { CHECK_FAILED, CONNECTION_LOST, createBackend, NOT_STARTED, SIGNED_OUT } from "./backend.ts";
+import { before, beforeEach, mock, test } from "node:test";
+import { CONNECTION_LOST, createBackend, LeftPage, NOT_SENT, NOT_STARTED, SIGNED_OUT, TIMES as REAL, WAITING_TEXT } from "./backend.ts";
+import { within } from "./within.test-helper.mjs";
 
 const SECOND = 50;
 const TIMES = { starting: 3 * SECOND, late: 60 * SECOND, giveUp: 120 * SECOND, pause: 3 * SECOND, awake: 600 * SECOND };
+
+beforeEach(() => globalThis.sessionStorage?.clear()); // newer Node versions have one
 
 // The first requests of a Node process are slow; that must not count as waiting for the backend.
 before(async () => {
@@ -46,10 +49,10 @@ async function run({ sleeps = 0, holds = true, answer } = {}, play) {
   const waits = [];
   let tokens = 0;
   const backend = createBackend(`http://127.0.0.1:${server.address().port}`, TIMES);
-  const check = (getToken = async () => `token-${++tokens}`) =>
-    backend.check("/scan", { report_text: "private report" }, getToken, (waiting) => waits.push(waiting));
+  const check = (getToken = async () => `token-${++tokens}`, left) =>
+    backend.check("/scan", { report_text: "private report" }, getToken, (waiting) => waits.push(waiting), left);
   try {
-    await play({ backend, check, waits, seen, posts: () => seen.filter((r) => r.method === "POST") });
+    await within(14_000, play({ backend, check, waits, seen, posts: () => seen.filter((r) => r.method === "POST") }));
   } finally {
     server.closeAllConnections();
     server.close();
@@ -113,8 +116,69 @@ test("an error of the backend is shown as it is written", () =>
   fails((_, r) => { r.statusCode = 502; r.end('{"detail":"AI check failed, you were not charged: x"}'); },
     { message: "AI check failed, you were not charged: x", retry: true }));
 
-test("an error page of the host is not shown to the visitor", () =>
-  fails((_, r) => { r.statusCode = 502; r.end("<html>Bad gateway</html>"); }, { message: CHECK_FAILED, retry: true }));
+test("an error page of the host is not shown, and does not promise that nothing was charged", async () => {
+  const lost = { message: CONNECTION_LOST, retry: true, lost: true };
+  await fails((_, r) => { r.statusCode = 502; r.end("<html>Bad gateway</html>"); }, lost);
+  await fails((_, r) => { r.statusCode = 500; r.end("Internal Server Error"); }, lost);
+});
+
+test("no sign-in token to be had: nothing is sent", () =>
+  run({}, async ({ check, posts }) => {
+    await assert.rejects(check(async () => { throw new Error("offline"); }), { message: NOT_SENT, retry: true, lost: false });
+    assert.equal(posts().length, 0);
+  }));
+
+for (const holds of [true, false]) {
+  test(`leaving the page while it waits (early requests ${holds ? "held" : "refused"}) sends nothing`, () =>
+    run({ sleeps: 10, holds }, async ({ check, posts }) => {
+      const page = new AbortController();
+      setTimeout(() => page.abort(), 5 * SECOND);
+      await assert.rejects(check(undefined, page.signal), LeftPage);
+      await new Promise((resolve) => setTimeout(resolve, 12 * SECOND));
+      assert.equal(posts().length, 0);
+      assert.deepEqual((await check()).data, { ok: true }); // back on the page
+      assert.equal(posts().length, 1);
+    }));
+}
+
+test("leaving the page while the sign-in token is fetched sends nothing", () =>
+  run({}, async ({ check, posts }) => {
+    const page = new AbortController();
+    await assert.rejects(check(async () => { page.abort(); return "token"; }, page.signal), LeftPage);
+    assert.equal(posts().length, 0);
+  }));
+
+test("the real waiting times are the ones the sentences speak of", async () => {
+  assert.match(WAITING_TEXT.starting, /about a minute/);
+  assert.ok(REAL.awake < 15 * 60_000, "the host stops the backend after 15 quiet minutes");
+  const realFetch = globalThis.fetch;
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let knocks = 0;
+  globalThis.fetch = async () => {
+    knocks++;
+    throw new TypeError("offline");
+  };
+  try {
+    const seen = [];
+    let second = 0;
+    const result = createBackend("http://backend.test")
+      .check("/scan", {}, async () => "token", (waiting) => seen.push([second, waiting]))
+      .then(() => "answer", (error) => error.message);
+    for (let n = 0; n < 5; n++) await turn();
+    while (second < 130) {
+      second++;
+      mock.timers.tick(1000);
+      for (let n = 0; n < 5; n++) await turn();
+    }
+    assert.deepEqual(seen, [[3, "starting"], [60, "late"], [120, null]]);
+    assert.equal(await Promise.race([result, turn()]), NOT_STARTED);
+    assert.ok(knocks >= 38 && knocks <= 42, `asked ${knocks} times`); // every 3 seconds
+  } finally {
+    mock.timers.reset();
+    globalThis.fetch = realFetch;
+  }
+});
 
 test("no checks left: no button to try again", () =>
   fails((_, r) => { r.statusCode = 403; r.end('{"detail":"You\'ve used this month\'s 3 AI checks."}'); }, { retry: false }));

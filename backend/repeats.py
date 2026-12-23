@@ -8,7 +8,11 @@ same number again and gets the answer of the first run.
 Answers are kept in the memory of this process only: never in a file, a database or a log, and only for
 the account that asked. A restart forgets them.
 """
+import secrets
 import threading
+
+# New at every start. The page sees from it that the server restarted and the answers are gone.
+SERVER = secrets.token_hex(8)
 
 # Long enough to notice a lost connection and press "Try again" on a bad mobile network. Shorter than the
 # 15 quiet minutes after which the host stops the server, so sleeping never takes an answer away early.

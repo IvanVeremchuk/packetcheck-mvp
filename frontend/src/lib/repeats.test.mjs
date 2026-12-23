@@ -1,8 +1,9 @@
 // Check numbers and the "checks left" line after a lost connection. A local server plays the backend.
 import assert from "node:assert/strict";
 import http from "node:http";
-import { beforeEach, test } from "node:test";
-import { CONNECTION_LOST, connectionLost, createBackend } from "./backend.ts";
+import { beforeEach, mock, test } from "node:test";
+import { ANSWER_GONE, CONNECTION_LOST, connectionLost, createBackend, NOT_STARTED, SIGNED_OUT } from "./backend.ts";
+import { within } from "./within.test-helper.mjs";
 import { checksLeft, countAgain } from "./credits.ts";
 
 // This tab's storage.
@@ -20,13 +21,15 @@ beforeEach(() => stored.clear());
 /** replies: for each POST "ok", "cut" (no answer) or a status code. The last one is used for all later ones. */
 async function run(replies, play, { repeatMinutes = 10 } = {}) {
   const bodies = [];
+  const state = { server: "run-1", asleep: false };
   const server = http.createServer((request, response) => {
     let body = "";
     request.on("data", (part) => (body += part));
     request.on("end", () => {
       response.setHeader("Connection", "close");
+      if (state.asleep) return request.socket.destroy();
       if (request.method === "GET") {
-        return response.end(JSON.stringify({ message: "running", ...(repeatMinutes ? { repeat_minutes: repeatMinutes } : {}) }));
+        return response.end(JSON.stringify({ message: "running", ...(repeatMinutes ? { repeat_minutes: repeatMinutes, server: state.server } : {}) }));
       }
       bodies.push(JSON.parse(body));
       const reply = replies[Math.min(bodies.length, replies.length) - 1];
@@ -37,11 +40,12 @@ async function run(replies, play, { repeatMinutes = 10 } = {}) {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const page = () => {
-    const backend = createBackend(`http://127.0.0.1:${server.address().port}`, { pause: 10 });
-    return (text = "report A", path = "/scan") => backend.check(path, { report_text: text }, async () => "token", () => {});
+    const backend = createBackend(`http://127.0.0.1:${server.address().port}`, { pause: 10, giveUp: 200 });
+    return (text = "report A", path = "/scan", { token = async () => "token", left } = {}) =>
+      backend.check(path, { report_text: text }, token, () => {}, left);
   };
   try {
-    await play({ page, bodies, numbers: () => bodies.map((body) => body.check_id) });
+    await within(5_000, play({ page, bodies, state, numbers: () => bodies.map((body) => body.check_id) }));
   } finally {
     server.closeAllConnections();
     server.close();
@@ -91,7 +95,7 @@ test("the report is never written to the tab's storage", () =>
   run(["cut"], async ({ page }) => {
     await assert.rejects(page()("SECRET-REPORT"));
     assert.equal(stored.size, 1);
-    assert.deepEqual(Object.keys(JSON.parse([...stored.values()][0])).sort(), ["number", "print"]);
+    assert.deepEqual(Object.keys(JSON.parse([...stored.values()][0])).sort(), ["at", "number", "print", "server"]);
     assert.ok(!JSON.stringify([...stored]).includes("SECRET-REPORT"));
   }));
 
@@ -99,6 +103,74 @@ test("an older backend keeps no answers, so nothing is promised", () =>
   run(["cut"], async ({ page }) => {
     await assert.rejects(page()(), { message: CONNECTION_LOST, lost: true });
   }, { repeatMinutes: 0 }));
+
+test("after a restart nothing is sent until the visitor asks for a new check", () =>
+  run(["cut", "ok"], async ({ page, numbers, state }) => {
+    const check = page();
+    await assert.rejects(check());
+    state.server = "run-2";
+    await assert.rejects(check(), { message: ANSWER_GONE, retry: true, lost: true });
+    assert.equal(numbers().length, 1);
+    await check();
+    assert.equal(new Set(numbers()).size, 2);
+  }));
+
+test("the same when the answer is no longer kept", () =>
+  run(["cut", "ok"], async ({ page, numbers }) => {
+    const check = page();
+    const now = Date.now();
+    await assert.rejects(check());
+    mock.method(Date, "now", () => now + 11 * 60_000);
+    try {
+      await assert.rejects(check(), { message: ANSWER_GONE });
+    } finally {
+      mock.restoreAll();
+    }
+    assert.equal(numbers().length, 1);
+  }));
+
+test("a second try says nothing about the charge of the first", () =>
+  run(["cut", 401, "ok"], async ({ page, state }) => {
+    const check = page();
+    await assert.rejects(check());
+    for (const error of [
+      await check().catch((e) => e), // 401
+      await check("report A", "/scan", { token: async () => null }).catch((e) => e),
+      await check("report A", "/scan", { token: async () => { throw new Error("offline"); } }).catch((e) => e),
+      await ((state.asleep = true), check().catch((e) => e)),
+    ]) {
+      assert.ok(error.message.length > 20);
+      assert.doesNotMatch(error.message, /not charged/);
+    }
+    assert.match(SIGNED_OUT + NOT_STARTED, /not charged.*not charged/);
+  }));
+
+test("leaving the page while the check runs: the same report gets the answer later, with the same number", () =>
+  run(["ok"], async ({ page, numbers }) => {
+    const check = page();
+    const left = new AbortController();
+    const running = check("report A", "/scan", { left: left.signal, token: async () => (setTimeout(() => left.abort(), 0), "token") });
+    await running;
+    assert.ok(left.signal.aborted);
+    await check();
+    assert.equal(new Set(numbers()).size, 1);
+    await check();
+    assert.equal(new Set(numbers()).size, 2);
+  }));
+
+test("a check that surely cost nothing is forgotten, one that may still run is not", () =>
+  run([502, "ok"], async ({ page, numbers }) => {
+    const check = page();
+    await assert.rejects(check());
+    assert.equal(stored.size, 0);
+    await check();
+    assert.equal(new Set(numbers()).size, 2);
+  }).then(() => run([409, "ok"], async ({ page, numbers }) => {
+    const check = page();
+    await assert.rejects(check());
+    await check();
+    assert.equal(new Set(numbers()).size, 1);
+  })));
 
 test("an error of the backend is not called a lost connection", () =>
   run([502], async ({ page }) => {

@@ -189,7 +189,9 @@ def test_nothing_of_a_check_is_printed(clerk, client, capfd):
 
 
 def test_the_health_page_tells_the_page_it_can_repeat(client):
-    assert client.get("/").json() == {"message": "PacketCheck API is running", "repeat_minutes": 10}
+    body = client.get("/").json()
+    assert body == {"message": "PacketCheck API is running", "repeat_minutes": 10, "server": repeats.SERVER}
+    assert len(repeats.SERVER) == 16
 
 
 @both

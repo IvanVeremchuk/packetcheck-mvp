@@ -20,7 +20,7 @@ export type Waiting = "starting" | "late" | null;
 
 export const WAITING_TEXT = {
   starting: "Starting the checker. After a quiet time this can take about a minute.",
-  late: "Still starting. This takes longer than usual. Nothing has been sent or charged yet.",
+  late: "Still starting. This takes longer than usual, but we keep trying.",
 };
 export const NOT_STARTED = "The checker did not start. Nothing was sent and you were not charged. Please try again.";
 export const CONNECTION_LOST =
@@ -30,10 +30,18 @@ export const connectionLost = (minutes: number) =>
   minutes > 0
     ? `The connection was lost before the answer arrived. Press Try again within ${minutes} minutes to get the answer to this check. It will not use a second one.`
     : CONNECTION_LOST;
+export const ANSWER_GONE =
+  "The answer to your last check is gone: the checker restarted or it was too long ago. That check may have been used. Look at the number of checks left, then press Try again to start a new check.";
 export const SIGNED_OUT = "Your sign-in has ended. You were not charged. Sign in again to start the check.";
-export const CHECK_FAILED = "The check failed. You were not charged. Please try again.";
+export const NOT_SENT = "The check could not start. Nothing was sent and you were not charged. Please try again.";
+/** The first try may have been charged, so a second try promises nothing about that. */
+const onRepeat = (text: string) =>
+  text.replace("Nothing was sent and you were not charged.", "Nothing was sent this time.").replace(" You were not charged.", "");
 
-const TIMES = {
+/** The visitor left the page before anything was sent. Nobody sees this. */
+export class LeftPage extends Error {}
+
+export const TIMES = {
   starting: 3_000, // say something after this long
   late: 60_000, // say something else after this long
   giveUp: 120_000,
@@ -43,8 +51,11 @@ const TIMES = {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** A check that was sent and has no answer yet: its number, and a fingerprint of what was sent. */
-type Unanswered = { number: string; print: string };
+/**
+ * A check that was sent and has no answer on screen yet: its number, a fingerprint of what was sent, which run
+ * of the backend got it ("" for an older backend) and when.
+ */
+type Unanswered = { number: string; print: string; server: string; at: number };
 const UNANSWERED_KEY = "pc-unanswered-check";
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -74,16 +85,14 @@ const unanswered = {
   },
 };
 
-async function errorFrom(response: Response) {
-  if (response.status === 401) return new CheckError(SIGNED_OUT, false);
-  let detail: unknown;
+/** The reason our backend gives; it always gives one before a charge. Null for an error page of the host. */
+async function reasonFrom(response: Response) {
   try {
-    detail = (await response.json()).detail;
+    const { detail } = await response.json();
+    return typeof detail === "string" ? detail : null;
   } catch {
-    // Not from our backend, for example an error page of the host: never show that to a visitor.
+    return null;
   }
-  // 400 and 403: the same request would fail again.
-  return new CheckError(typeof detail === "string" ? detail : CHECK_FAILED, response.status !== 400 && response.status !== 403);
 }
 
 export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
@@ -91,14 +100,12 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
   let answeredAt = -Infinity;
   let running: Promise<boolean> | null = null;
   let repeatMinutes = 0; // how long the backend keeps an answer; an older backend does not say, so 0
+  let server = "";
   let open: Unanswered | null = null;
 
-  /** A new number for every check, but the old one when the same thing is sent again without an answer. */
-  const numberFor = (print: string) => {
-    open ??= unanswered.read();
-    if (open?.print !== print) open = { number: hex(crypto.getRandomValues(new Uint8Array(16))), print };
-    unanswered.write(open);
-    return open.number;
+  const remember = (check: Unanswered | null) => {
+    open = check;
+    unanswered.write(check);
   };
 
   const isAwake = () => Date.now() - answeredAt < t.awake;
@@ -118,6 +125,7 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
         if (!response.ok || typeof answer?.message !== "string") return false;
         answeredAt = Date.now();
         repeatMinutes = Number(answer.repeat_minutes) || 0;
+        server = String(answer.server ?? "");
         return true;
       } catch {
         return false;
@@ -128,13 +136,13 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
     return running;
   };
 
-  async function untilAwake(onWait: (waiting: Waiting) => void) {
+  async function untilAwake(onWait: (waiting: Waiting) => void, left?: AbortSignal) {
     if (isAwake()) return true;
     const end = Date.now() + t.giveUp;
     const timers = [setTimeout(onWait, t.starting, "starting"), setTimeout(onWait, t.late, "late")];
     const timeIsUp = new Promise<boolean>((resolve) => timers.push(setTimeout(resolve, t.giveUp, false)));
     try {
-      while (Date.now() < end) {
+      while (Date.now() < end && !left?.aborted) {
         if (await Promise.race([knock(), timeIsUp])) return true;
         await sleep(Math.min(t.pause, Math.max(end - Date.now(), 0)));
       }
@@ -151,43 +159,85 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
       if (!isAwake()) void knock();
     },
 
-    /** Runs one check. Throws a CheckError with a sentence for the visitor. */
-    async check(path: string, body: object, getToken: () => Promise<string | null>, onWait: (waiting: Waiting) => void) {
-      if (!(await untilAwake(onWait))) throw new CheckError(NOT_STARTED);
+    /**
+     * Runs one check. Throws a CheckError with a sentence for the visitor, or LeftPage when "left" says that
+     * the page was closed before anything was sent.
+     */
+    async check(
+      path: string,
+      body: object,
+      getToken: () => Promise<string | null>,
+      onWait: (waiting: Waiting) => void,
+      left?: AbortSignal,
+    ) {
+      // The same thing again while its answer never came: this is the same check, with the same number.
+      const print = await fingerprint(path + JSON.stringify(body));
+      open ??= unanswered.read();
+      const before = open?.print === print ? open : null;
+      const failed = (text: string, retry = true) => new CheckError(before ? onRepeat(text) : text, retry);
+
+      if (before) answeredAt = -Infinity; // ask again which run of the backend this is
+      const awake = await untilAwake(onWait, left);
+      if (left?.aborted) throw new LeftPage();
+      if (!awake) throw failed(NOT_STARTED);
+      if (before && (before.server !== server || (repeatMinutes > 0 && Date.now() - before.at > repeatMinutes * 60_000))) {
+        // Sending it now could charge a second time, so the visitor decides.
+        remember(null);
+        throw new CheckError(ANSWER_GONE, true, true);
+      }
+
       // Asked for only now: a sign-in token lives about a minute, less than the backend may need to start.
       let token: string | null;
       try {
         token = await getToken();
       } catch {
-        throw new CheckError(CHECK_FAILED);
+        throw failed(NOT_SENT);
       }
-      if (!token) throw new CheckError(SIGNED_OUT, false);
+      if (left?.aborted) throw new LeftPage();
+      if (!token) throw failed(SIGNED_OUT, false);
 
       // The backend charges one number once, so a check that is sent twice costs one.
-      const number = numberFor(await fingerprint(path + JSON.stringify(body)));
-      const lost = () => new CheckError(connectionLost(repeatMinutes), true, true);
+      const sent = { number: before?.number ?? hex(crypto.getRandomValues(new Uint8Array(16))), print, server };
+      const stillOpen = () => remember({ ...sent, at: Date.now() });
+      const lost = () => {
+        stillOpen();
+        answeredAt = -Infinity;
+        return new CheckError(connectionLost(repeatMinutes), true, true);
+      };
+      stillOpen();
 
       let response: Response;
       try {
         response = await fetch(`${url}${path}`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ ...body, check_id: number }),
+          body: JSON.stringify({ ...body, check_id: sent.number }),
         });
       } catch {
-        answeredAt = -Infinity;
+        throw lost();
+      }
+      if (!response.ok) {
+        const reason = await reasonFrom(response);
+        // Without a reason from our backend nobody knows whether it was charged.
+        if (reason === null) throw lost();
+        answeredAt = Date.now();
+        if (response.status === 401) throw failed(SIGNED_OUT, false);
+        // Every other reason means that this number was not charged, except 409: it can still be running.
+        if (response.status !== 409) remember(null);
+        // 400 and 403: the same request would fail again.
+        throw new CheckError(reason, response.status !== 400 && response.status !== 403);
+      }
+      let data;
+      try {
+        data = await response.json();
+      } catch {
         throw lost();
       }
       answeredAt = Date.now();
-      if (!response.ok) throw await errorFrom(response);
-      try {
-        const data = await response.json();
-        open = null;
-        unanswered.write(null);
-        return { data, headers: response.headers };
-      } catch {
-        throw lost();
-      }
+      // Nobody saw the answer when the page was left meanwhile: the same check can still get it.
+      if (left?.aborted) stillOpen();
+      else remember(null);
+      return { data, headers: response.headers };
     },
   };
 }

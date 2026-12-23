@@ -42,9 +42,9 @@ would need a lock they all share, such as Redis.
 
 One number, one charge: the page sends a random `check_id` with each check. The same number from the same account
 is run and charged once; a repeat waits for the first run or gets its answer again (`repeats.py`). Charged
-answers are kept for 10 minutes, in the memory of this process only. A restart forgets them: a check it stops was
-not charged and can be sent again, but one that was charged just before has no answer left, and sending it again
-is a new check. `GET /` says `repeat_minutes`, so the site promises this only when the backend can do it.
+answers are kept for 10 minutes, in the memory of this process only. A restart forgets them. `GET /` gives
+`repeat_minutes` and `server`, which is new after every restart. So the site promises a repeat only when the backend
+can do it, and after a restart it asks the visitor before it starts a new check.
 
 Endpoints:
 - `POST /analyze`: IP reputation for a server log. Looks up the first 12 public IPv4 addresses

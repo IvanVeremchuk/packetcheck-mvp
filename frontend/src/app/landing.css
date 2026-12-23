@@ -414,6 +414,7 @@
 .pc-guide pre { white-space: pre; overflow-x: auto; overflow-wrap: normal; max-width: 100%; }
 .pc-guide .pc-docs__list dt { overflow-wrap: anywhere; }
 @media (max-width: 480px) {
+  .pc-bar { flex-wrap: wrap; row-gap: 4px; }
   .pc-bar nav { gap: 14px; font-size: 14px; }
   .pc-bar .pc-mark { font-size: 1rem; gap: 8px; }
   .pc-bar .pc-mark svg { width: 24px; height: 24px; }
