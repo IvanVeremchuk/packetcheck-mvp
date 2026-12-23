@@ -240,12 +240,20 @@ test("our own report: every line that was changed on the way counts as not read"
   notClear(read(WIN_OPEN, WIN_WEB, "LocalAddress LocalPort RemoteAddress RemotePort State", `192.168.1.20   3389      ${OUTSIDE}   51822      Established`), "lines");
 });
 
-test("our scanner on a Mac or Linux without sudo does not see everything, on Windows it does", () => {
-  const report = (os, elevated) => read(scan(row("INFO", "elevated", elevated)).replace("os=windows", `os=${os}`).replace("Windows", { darwin: "macOS 26.1", linux: "Ubuntu 24.04" }[os] ?? "Windows"));
+test("our scanner without administrator rights: green with one honest sentence, but not when its older version left out connections", () => {
+  const all = [row("INFO", "connections", "all"), row("LISTEN", "TCP", "*", "631", "", "?", "")];
+  const report = (os, elevated, more = []) => read(scan(row("INFO", "elevated", elevated), ...more).replace("os=windows", `os=${os}`).replace("Windows", { darwin: "macOS 26.1", linux: "Ubuntu 24.04" }[os] ?? "Windows"));
   for (const os of ["darwin", "linux"]) {
     notClear(report(os, "0"), "own-only");
-    assert.match(report(os, "0").text, /^For a full check, run our scanner again with sudo .*connections of the system and of other users are missing/);
+    assert.match(report(os, "0").text, /^For a full check, download the newest scanner and run it again\. .*older version of our scanner/);
+    assert.doesNotMatch(report(os, "0").text, /sudo/);
     assert.equal(report(os, "1").verdict, "clear");
+    const newest = report(os, "0", all);
+    assert.deepEqual([newest.verdict, newest.gaps, newest.title], ["clear", ["some-names"], "No remote access spotted"]);
+    assert.match(newest.text, /programs of the system or of another user: the scanner cannot name those without administrator rights/);
+    const visited = report(os, "0", [...all, row("CONN", "TCP", "192.168.1.20", "22", OUTSIDE, "51822", "ESTABLISHED", "", "?", "")]);
+    assert.equal(visited.verdict, "alert");
+    assert.match(finding(visited, "inbound-22").evidence[0], /^unknown program /);
   }
   assert.equal(report("windows", "0").verdict, "clear");
 });

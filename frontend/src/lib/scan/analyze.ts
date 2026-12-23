@@ -59,7 +59,8 @@ export type Gap =
   | "cut" // our scanner's last line is missing
   | "lines" // some lines look like connections but could not be read
   | "port-names" // an open port has a name we do not know instead of a number
-  | "own-only" // made on a Mac or Linux without sudo: programs of the system and of other users are missing
+  | "own-only" // lsof without sudo, or our old scanner: connections of the system and of other users are missing
+  | "some-names" // our scanner without administrator rights: does not change the verdict, only its text
   | "no-programs"; // no program names: does not change the verdict, only its text
 
 // Ports a remote-control tool or remote-access trojan typically listens on.
@@ -254,6 +255,7 @@ type Extra = {
   rdpPort?: number;
   complete?: boolean;
   elevated?: boolean;
+  allConnections?: boolean;
 };
 
 /** What parsing noticed about the text itself. */
@@ -262,6 +264,9 @@ type Notes = { unread: number; portNames: Set<string>; users: Set<string> };
 function emptyExtra(): Extra {
   return { sessions: [], services: [], procs: [], autoruns: [], tasks: [], admins: [], avExclusions: [], sharing: [] };
 }
+
+/** Our scanner writes "?" when only an administrator can see the name. */
+const programName = (name?: string) => (name === "?" ? undefined : name);
 
 function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: Notes): string | undefined {
   let os: string | undefined;
@@ -275,17 +280,18 @@ function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: 
       case "INFO":
         if (f[1] === "os") os = rest(2);
         if (f[1] === "seconds") extra.complete = true;
+        if (f[1] === "connections") extra.allConnections = f[2] === "all";
         if (f[1] === "elevated") extra.elevated = f[2] === "1";
         break;
       case "LISTEN":
         if (!isPort(3)) { notes.unread++; break; }
-        sockets.push({ kind: "listen", localAddr: f[2], localPort: Number(f[3]), pid: f[4], process: f[5], path: rest(6) });
+        sockets.push({ kind: "listen", localAddr: f[2], localPort: Number(f[3]), pid: f[4], process: programName(f[5]), path: rest(6) });
         break;
       case "CONN":
         if (!isPort(3) || !isPort(5)) { notes.unread++; break; }
         sockets.push({
           kind: "conn", localAddr: f[2], localPort: Number(f[3]), remoteAddr: f[4], remotePort: Number(f[5]),
-          state: f[6], pid: f[7], process: f[8], path: rest(9),
+          state: f[6], pid: f[7], process: programName(f[8]), path: rest(9),
         });
         break;
       case "RDP":
@@ -497,7 +503,7 @@ export function analyze(input: string): ScanResult {
           detail: `${who} (${c.remoteAddr}) is connected to a port that is open on this computer. That is normal for games, file sharing or a server of your own. But someone who controls this computer can use an open port in the same way.`,
           action: c.process
             ? `If you do not know the program ${c.process}, disconnect from the internet and run a full antivirus scan.`
-            : "Find out which program uses this port: our free scanner shows its name. If you do not know the program, run a full antivirus scan.",
+            : `${format === "packetcheck" ? "The report could not name the program." : "Our free scanner can show which program that is."} If you do not know what this is, disconnect from the internet and run a full antivirus scan.`,
         },
         fmtSocket(c),
       );
@@ -838,11 +844,13 @@ export function analyze(input: string): ScanResult {
     if (notes.portNames.size > 0) gaps.push("port-names");
     const ownLsof = format === "lsof" && notes.users.size === 1 && !notes.users.has("root");
     const system = `${text.match(/^#PACKETCHECK v\d+ os=(\w+)/m)?.[1] ?? ""} ${os ?? ""}`;
-    // Our scanner uses lsof on a Mac and on Linux. On Windows it sees every connection without administrator rights.
-    if (ownLsof || (extra.elevated === false && system.trim() && !/windows|microsoft/i.test(system))) gaps.push("own-only");
+    // On a Mac and on Linux, older versions of our scanner had only what lsof shows.
+    if (ownLsof || (extra.elevated === false && !extra.allConnections && system.trim() && !/windows|microsoft/i.test(system))) gaps.push("own-only");
   } else if (text.trim()) gaps.push("unreadable");
   const readsAll = gaps.length === 0;
-  if (sockets.length > 0 && !sockets.some((s) => s.process)) gaps.push("no-programs");
+  if (format === "packetcheck") {
+    if (extra.elevated === false && sockets.some((s) => !s.process)) gaps.push("some-names");
+  } else if (sockets.length > 0 && !sockets.some((s) => s.process)) gaps.push("no-programs");
 
   const list = [...findings.values()].sort((a, b) => RANK[a.severity] - RANK[b.severity]);
   let verdict: Verdict = "clear";

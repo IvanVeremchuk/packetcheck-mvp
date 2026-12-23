@@ -6,8 +6,10 @@
 # things that start automatically and admin accounts, then saves a report you
 # can paste at packetcheck.net.
 #
-#   sh packetcheck-scan.sh            # quick scan as you
-#   sudo sh packetcheck-scan.sh       # also names processes owned by other users
+#   sh packetcheck-scan.sh
+#
+# It needs no administrator rights. A "?" in the report is a program of the system
+# or of another user: only an administrator can see its name.
 
 OUT="${PACKETCHECK_OUT:-$HOME/packetcheck-report.txt}"
 TOOLS='teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|ammyy|vnc|x11vnc|netsupport|atera|meshagent|simplehelp|supremo|remotepc|zohoassist|dwagent|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|frps|socat|ncat|netcat|remoting_host|chrome-remote-desktop|beyondtrust|bomgar|nomachine|nxserver|pulseway|ninjarmm|syncro|meterpreter|sliver|havoc|hoptodesk|todesk|getscreen'
@@ -48,6 +50,13 @@ printf '\n  PacketCheck quick scan\n  Read-only. Nothing is changed or uploaded.
 
 echo '  [1/5] Network connections'
 SEEN=$(mktemp)
+# The system's own list: open ports and connections of every user, but no program names.
+EVERY=$(if [ "$OS" = "Darwin" ]; then netstat -anW -p tcp
+  else ss -tan || LC_ALL=C netstat -tan
+  fi 2>/dev/null | awk '
+  /LISTEN/         {print "LISTEN", $4, $5}
+  /ESTAB|SYN.SENT/ {print "CONN", $4, $5, (/ESTAB/ ? "ESTABLISHED" : "SYN_SENT")}
+  END              {if (NR) print "ALL"}' | sort -u)
 if command -v lsof >/dev/null 2>&1; then
   # lsof names the owning process. Without sudo it only sees your own processes.
   lsof -nP -iTCP -sTCP:LISTEN,ESTABLISHED,SYN_SENT 2>/dev/null | awk 'NR>1' | while read -r cmd pid user fd type dev size node name state; do
@@ -61,22 +70,25 @@ if command -v lsof >/dev/null 2>&1; then
       ESTABLISHED|SYN_SENT)
         l=${name%%->*}; r=${name#*->}
         la=$(split_addr "$l"); ra=$(split_addr "$r")
-        emit CONN TCP "$(printf '%s' "$la" | cut -f1)" "$(printf '%s' "$la" | cut -f2)" "$(printf '%s' "$ra" | cut -f1)" "$(printf '%s' "$ra" | cut -f2)" "$state" "$pid" "$cmd" "$path" >> "$OUT" ;;
+        emit CONN TCP "$(printf '%s' "$la" | cut -f1)" "$(printf '%s' "$la" | cut -f2)" "$(printf '%s' "$ra" | cut -f1)" "$(printf '%s' "$ra" | cut -f2)" "$state" "$pid" "$cmd" "$path" >> "$OUT"
+        printf '%s %s\n' "$(printf '%s' "$la" | cut -f2)" "$(printf '%s' "$ra" | cut -f2)" >> "$SEEN" ;;
     esac
   done
 fi
-# Listening ports owned by other users (sshd, screen sharing) that lsof could not see.
-if [ "$OS" = "Darwin" ]; then
-  netstat -an -p tcp 2>/dev/null | awk '$6=="LISTEN" {print $4}'
-else
-  (ss -tln 2>/dev/null | awk 'NR>1 {print $4}') || (netstat -tln 2>/dev/null | awk '$6=="LISTEN" {print $4}')
-fi | sort -u | while read -r addr; do
-  la=$(split_addr "$addr")
-  port=$(printf '%s' "$la" | cut -f2)
-  if ! grep -qx "$port" "$SEEN" 2>/dev/null; then
-    emit LISTEN TCP "$(printf '%s' "$la" | cut -f1)" "$port" "" "" "" >> "$OUT"
-    printf '%s\n' "$port" >> "$SEEN"
-  fi
+# Add what lsof could not see, with a "?" for the program.
+printf '%s\n' "$EVERY" | while read -r kind l r state; do
+  la=$(split_addr "$l"); ra=$(split_addr "$r")
+  lp=$(printf '%s' "$la" | cut -f2); rp=$(printf '%s' "$ra" | cut -f2)
+  case "$kind" in
+    ALL) emit INFO connections all >> "$OUT"; continue ;;
+    LISTEN) key="$lp" ;;
+    CONN) key="$lp $rp" ;;
+    *) continue ;;
+  esac
+  grep -qx "$key" "$SEEN" && continue
+  printf '%s\n' "$key" >> "$SEEN"
+  if [ "$kind" = "LISTEN" ]; then emit LISTEN TCP "$(printf '%s' "$la" | cut -f1)" "$lp" "" "?" "" >> "$OUT"
+  else emit CONN TCP "$(printf '%s' "$la" | cut -f1)" "$lp" "$(printf '%s' "$ra" | cut -f1)" "$rp" "$state" "" "?" "" >> "$OUT"; fi
 done
 rm -f "$SEEN"
 

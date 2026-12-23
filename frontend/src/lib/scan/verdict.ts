@@ -10,7 +10,7 @@ const COMMAND: Partial<Record<SourceFormat, string>> = {
   lsof: "sudo lsof -i -n -P",
 };
 
-const GAP_TEXT: Record<Exclude<Gap, "unreadable" | "no-programs">, string> = {
+const GAP_TEXT: Record<Exclude<Gap, "unreadable" | "no-programs" | "some-names">, string> = {
   "no-listen": "It has no lines about open doors (LISTEN), so we do not know which doors are open.",
   "no-conns": "It has no live connections, so we do not know if someone is connected right now.",
   cut: "Its last line is missing, so a part of the report is probably missing too.",
@@ -19,13 +19,16 @@ const GAP_TEXT: Record<Exclude<Gap, "unreadable" | "no-programs">, string> = {
   "own-only": "It was made without sudo, so connections of the system and of other users are missing.",
 };
 
+const OLD_SCANNER = "It comes from an older version of our scanner, which leaves out connections of the system and of other users.";
+
 export function verdictText({ verdict, findings, gaps, format }: ScanResult): { title: string; text: string } {
-  const missing = gaps.flatMap((gap) => (gap === "unreadable" || gap === "no-programs" ? [] : GAP_TEXT[gap]));
+  const old = format === "packetcheck" && gaps.includes("own-only");
+  const missing = gaps.flatMap((gap) => (gap === "unreadable" || gap === "no-programs" || gap === "some-names" ? [] : gap === "own-only" && old ? OLD_SCANNER : GAP_TEXT[gap]));
   const command = COMMAND[format];
   const full =
     format === "packetcheck"
-      ? gaps.includes("own-only")
-        ? "For a full check, run our scanner again with sudo (curl -fsSL https://packetcheck.net/scan/packetcheck-scan.sh | sudo sh) and paste the whole report."
+      ? old
+        ? "For a full check, download the newest scanner and run it again."
         : "For a full check, run our scanner again and paste the whole report."
       : `For a full check, run our free scanner or paste everything that ${command} shows.`;
   const partial = missing.length > 0 ? ` ${full} This report does not show everything. ${missing.join(" ")}` : "";
@@ -57,6 +60,8 @@ export function verdictText({ verdict, findings, gaps, format }: ScanResult): { 
     title: "No remote access spotted",
     text: gaps.includes("no-programs")
       ? "No open remote-login doors or backdoor connections in this snapshot. It does not name the programs, so a remote-control app could still be running: our free scanner names them."
-      : "No open remote-login doors, remote-control tools or backdoor connections in this snapshot.",
+      : `No open remote-login doors, remote-control tools or backdoor connections in this snapshot.${
+          gaps.includes("some-names") ? " Some open doors or connections belong to programs of the system or of another user: the scanner cannot name those without administrator rights." : ""
+        }`,
   };
 }
