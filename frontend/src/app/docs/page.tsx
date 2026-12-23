@@ -16,7 +16,7 @@ const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api.packetcheck.net
 const CHECKS: Array<[string, string]> = [
   ["Open ports", "Every TCP port the computer listens on, with the program that owns it. Flags RDP 3389, VNC 5900, AnyDesk 7070, TeamViewer 5938, WinRM, SSH, Telnet and known trojan ports such as 4444, 1604 and 5552."],
   ["Live connections", "Every established connection and the program behind it. Flags remote-control relays, IRC and trojan controller ports, built-in Windows tools talking to the internet, and programs running from Temp, Downloads or Public."],
-  ["Remote Desktop", "Whether Remote Desktop is on, whether Network Level Authentication is off, whether Remote Assistance is allowed, and any active remote session."],
+  ["Remote Desktop", "Whether Remote Desktop is on, whether Network Level Authentication is off, whether Remote Assistance is allowed, and any active remote session. On a Mac: whether Screen Sharing, Remote Login and Remote Management are on."],
   ["Remote-control software", "Services and processes of TeamViewer, AnyDesk, RustDesk, ScreenConnect, NetSupport, Remote Utilities, VNC, MeshCentral, tunnels such as ngrok, and names of known remote-access trojans."],
   ["Startup and scheduled tasks", "Run keys, startup folders and non-Microsoft scheduled tasks on Windows; launch agents and daemons on macOS; cron, systemd and autostart on Linux. Flags hidden or encoded PowerShell and programs in temporary folders."],
   ["Admins and antivirus", "Members of the Administrators group, Microsoft Defender real-time status, and folders Defender has been told to ignore (exclusions are only readable as administrator)."],
@@ -84,7 +84,8 @@ export default function DocsPage() {
         <section aria-labelledby="formats-title" className="pc-docs__block">
           <h2 id="formats-title">Paste your own output</h2>
           <p className="pc-docs__lead">
-            Skip the scanner if you already have a connection list. The checker on the home page reads these:
+            Our scanner needs no password. But if you already have a connection list, you can skip the scanner:
+            the checker on the home page reads these:
           </p>
           <dl className="pc-docs__list">
             {FORMATS.map(([cmd, text]) => (

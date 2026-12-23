@@ -53,7 +53,7 @@ export function lookupSummary({ found, checked, failed, ipv6 }: Lookups, cut: bo
 export function cutSummary({ readLines, totalLines }: { readLines: number; totalLines: number }) {
   const part =
     readLines > 0
-      ? `the first ${readLines} of ${totalLines} lines (not counting blank lines and connections inside your own computer)`
+      ? `the first ${readLines} of ${totalLines} lines (not counting blank lines and ordinary connections inside your own computer)`
       : "its beginning";
   return `This report is too long for the AI: it read only ${part}. The rest was not read, and addresses that appear only there were not checked. The free rule check did read the whole report.`;
 }

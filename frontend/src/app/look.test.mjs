@@ -65,3 +65,14 @@ test("the example report wraps a line that does not fit, so nothing is cut off o
   assert.match(css, /\.pc-panel__part li \{[^}]*flex-wrap: wrap/);
 });
 
+test("\"We can't say all clear\" shows what to do first and what is missing in a block of its own", () => {
+  // The view splits verdictText's words at one sentence. If that sentence is ever reworded, this test says so,
+  // and the view falls back to showing the text as it comes.
+  const view = read("../components/scan/ScanResultView.tsx");
+  const marker = view.match(/const MISSING_STARTS = "([^"]+)"/)?.[1];
+  assert.ok(marker, "the view names the sentence it splits at");
+  assert.ok(read("../lib/scan/verdict.ts").includes(marker), "verdict.ts still has that sentence");
+  assert.match(view, /pc-result__step[\s\S]*pc-result__next|scanner[\s\S]*pc-result__missing/);
+  assert.match(css, /\.pc-result__missing \{/);
+});
+

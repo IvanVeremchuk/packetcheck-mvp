@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { analyze, SAMPLE_WINDOWS_NETSTAT } from "./analyze.ts";
-import { verdictText } from "./verdict.ts";
+import { analyze, condenseForAI, SAMPLE_WINDOWS_NETSTAT } from "./analyze.ts";
+import { counted, verdictText } from "./verdict.ts";
 
 const OUTSIDE = "203.0.113.25";
 const win = (local, remote, state, pid = 1320) => `  TCP    ${local}    ${remote}    ${state}    ${pid}`;
@@ -86,7 +86,7 @@ test("when the direction is not clear, it says so and is not red", () => {
 test("ports of remote-control tools and trojans count without a line for the open port too", () => {
   for (const port of [5938, 7070, 4899, 5985, 4444]) {
     const result = read(WIN_OPEN, WIN_WEB, win(`192.168.1.20:${port}`, `${OUTSIDE}:51822`, "ESTABLISHED"));
-    assert.equal(finding(result, `inbound-${port}`)?.severity, "medium", String(port));
+    assert.equal(finding(result, `on-${port}`)?.severity, "medium", String(port));
     assert.deepEqual(read(WIN_OPEN, WIN_WEB, win(`192.168.1.20:${port}`, "142.250.80.46:443", "ESTABLISHED")).ids, [], "going out");
   }
 });
@@ -142,7 +142,169 @@ test("Autodesk is not ToDesk", () => {
   assert.deepEqual(program("ToDesk_Service.exe").ids, ["tool-ToDesk"]);
 });
 
+// ---- a login through a tunnel, backdoor ports at home, sharing on a Mac
+
+const inside = (program, port, answers = "svchost.exe", from = "127.0.0.1") => [
+  row("CONN", "TCP", from, "52000", from, port, "Established", "70", program, ""),
+  row("CONN", "TCP", from, port, from, "52000", "Established", "71", answers, ""),
+];
+
+test("a program that passes connections on and is connected to this computer's own login port is red", () => {
+  for (const [program, port, answers] of [["ngrok.exe", 3389], ["ssh.exe", 3389], ["sshd-sess", 5900, "screensha"], ["cloudflared", 22, "sshd"], ["chisel", 5901, "Xvnc"]]) {
+    const result = read(scan(...inside(program, port, answers)));
+    const found = finding(result, `inside-${port}`);
+    assert.equal(found?.severity, "high", program);
+    assert.match(found.title, /^Someone may be using .* through a tunnel$/);
+    assert.match(found.detail, /can pass on a connection from another place.*does not show from where/);
+    assert.equal(found.evidence.length, 1, "both ends are one connection");
+    assert.ok(!result.ids.includes(`inbound-${port}`));
+  }
+});
+
+test("any other program there is yellow, in every format, and the words leave both possibilities", () => {
+  const lines = {
+    "our scanner": scan(...inside("abc.exe", 3389)),
+    "own address on both sides": scan(...inside("abc.exe", 3389, "svchost.exe", "192.168.1.20")),
+    "other Remote Desktop port": scan(row("RDP", "port", "33890"), ...inside("abc.exe", 33890)),
+    "ssh to itself": scan(...inside("ssh", 22, "sshd")),
+    "Windows netstat": [WIN_OPEN, WIN_WEB, win("127.0.0.1:3389", "127.0.0.1:52000", "ESTABLISHED")].join("\n"),
+    "Windows, IPv6": [WIN_OPEN, WIN_WEB, win("[::1]:52000", "[::1]:3389", "ESTABLISHED")].join("\n"),
+    "macOS netstat": "tcp4 0 0 *.49152 *.* LISTEN\ntcp4 0 0 127.0.0.1.52000 127.0.0.1.5900 ESTABLISHED",
+    ss: "LISTEN 0 1 0.0.0.0:631 0.0.0.0:*\nESTAB 0 0 127.0.0.1:52000 127.0.0.1:22",
+  };
+  for (const [name, text] of Object.entries(lines)) {
+    const result = read(text);
+    const found = result.findings.filter((one) => one.severity !== "info");
+    assert.deepEqual([result.verdict, found.length, found[0]?.id.startsWith("inside-")], ["review", 1, true], name);
+    assert.match(found[0].title, /^This computer is connected to itself over /, name);
+    assert.match(found[0].detail, /normal if you set it up yourself.*But a tunnel looks the same/, name);
+  }
+});
+
+test("the way out through a tunnel, a service that only waits, and ordinary chatter are no findings", () => {
+  // ssh -L 5901:... : the tunnel itself answers, so this is a person here who looks at another computer.
+  assert.deepEqual(read(scan(...inside("viewer", 5901, "ssh"))).ids, []);
+  assert.deepEqual(read(scan(row("LISTEN", "TCP", "127.0.0.1", "5901", "9", "ssh", ""), inside("viewer", 5901)[0])).ids, []);
+  assert.deepEqual(read(scan(row("LISTEN", "TCP", "127.0.0.1", "5900", "9", "qemu", ""), ...inside("chrome.exe", 49671, "chrome.exe"))).ids, []);
+});
+
+test("a backdoor port on a device in the same network is yellow and calm, on the internet red", () => {
+  const to = (address) => finding(read(scan(row("CONN", "TCP", "192.168.1.20", "50500", address, "4444", "Established", "61", "abc.exe", ""))), "badport-4444");
+  assert.equal(to("192.168.1.9").severity, "medium");
+  assert.match(read(scan(row("CONN", "TCP", "192.168.1.20", "50500", "192.168.1.9", "4444", "Established", "61", "abc.exe", ""))).text, /something is worth checking/);
+  assert.match(to("192.168.1.9").detail, /this alone does not mean that something is wrong/);
+  assert.equal(to(OUTSIDE).severity, "high");
+  assert.equal(to("127.0.0.1"), undefined);
+});
+
+test("macOS sharing settings: what is switched on is said, in old and new words", () => {
+  const names = { "com.apple.screensharing": "Screen Sharing", "com.openssh.sshd": "Remote Login", "com.apple.RemoteManagement": "Remote Management" };
+  for (const [key, name] of Object.entries(names)) {
+    for (const on of ["enabled", "false"]) {
+      const result = read(scan(row("SHARING", `"${key}" => ${on}`)));
+      assert.deepEqual([result.verdict, finding(result, `sharing-${name}`)?.title], ["review", `${name} is switched on`]);
+    }
+    for (const off of ["disabled", "true"]) assert.equal(read(scan(row("SHARING", `"${key}" => ${off}`))).verdict, "clear");
+  }
+});
+
+test("normal programs on ports that backdoors like, and your own devices, are yellow and not red", () => {
+  const open = (port, program, ...more) => read(scan(row("LISTEN", "TCP", "*", port, "9", program, ""), ...more));
+  for (const [port, program] of [[4444, "com.docker.backend.exe"], [1337, "node"], [5900, "launchd"]]) assert.equal(open(port, program).verdict, "review", program);
+  for (const [port, program] of [[4444, "abc.exe"], [1337, "bash"], [5900, "winvnc.exe"], [1604, "node"]]) assert.equal(open(port, program).verdict, "alert", program);
+  for (const program of ["com.docker.backend.exe", "docker-proxy"]) assert.equal(open(5900, program).verdict, "review", program);
+  for (const [port, program] of [[5901, "launchd"], [5900, "node"], [5901, "abc"]]) assert.equal(open(port, program).verdict, "alert", program);
+  assert.equal(read(scan(...inside("putty.exe", 23, "tlntsvr.exe"))).verdict, "review");
+  assert.equal(read(scan(...inside("ngrok.exe", 23, "tlntsvr.exe"))).verdict, "alert");
+  const chat = (program) => read(scan(row("CONN", "TCP", "192.168.1.20", "50500", OUTSIDE, "6697", "Established", "61", program, ""))).verdict;
+  assert.deepEqual([chat("hexchat"), chat("svch0st.exe")], ["review", "alert"]);
+  const visit = (from) => open(5900, "launchd", row("CONN", "TCP", "2001:db8:1:2::20", "5900", from, "51822", "ESTABLISHED", "9", "screensha", ""));
+  assert.match(finding(visit("2001:db8:1:2::77"), "inbound-5900").detail, /local network/);
+  assert.deepEqual([visit("2001:db8:1:2::77").verdict, visit("2001:db8:1:3::77").verdict], ["review", "alert"]);
+});
+
+test("somebody from the internet on such a port is red, whatever the program is, and is named", () => {
+  for (const [port, program] of [[4444, "node.exe"], [1337, "java.exe"], [4444, "com.docker.backend.exe"], [5900, "docker-proxy"]]) {
+    const report = (from) => read(scan(row("LISTEN", "TCP", "0.0.0.0", port, "9", program, ""), row("CONN", "TCP", "192.168.1.20", port, from, "51822", "Established", "9", program, "")));
+    const stranger = report(OUTSIDE);
+    assert.equal(stranger.verdict, "alert", program);
+    assert.ok(stranger.findings.some((one) => one.severity === "high" && one.detail.includes(OUTSIDE)), program);
+    assert.equal(report("192.168.1.7").verdict, "review", `${program}, from home`);
+  }
+});
+
+test("a Mac with its own Screen Sharing on: one yellow item without the word VNC, and a stranger there is red", () => {
+  const web = "tcp4 0 0 192.168.1.20.50000 142.250.80.46.443 ESTABLISHED";
+  const setting = row("SHARING", '"com.apple.screensharing" => enabled');
+  const reports = {
+    "our scanner": scan(row("LISTEN", "TCP", "*", "5900", "", "?", ""), setting),
+    "our scanner as administrator": scan(row("LISTEN", "TCP", "*", "5900", "1", "launchd", ""), setting),
+    netstat: `tcp4 0 0 *.5900 *.* LISTEN\n${web}`,
+  };
+  for (const [name, text] of Object.entries(reports)) {
+    const result = read(text);
+    const raw = name === "netstat";
+    assert.deepEqual([result.verdict, result.findings.map((one) => one.title)], ["review", [`Screen Sharing ${raw ? "seems to be on" : "is switched on"}`]], name);
+    assert.equal(/are both off there, another program uses this port/.test(result.findings[0].action), raw, name);
+    assert.doesNotMatch(JSON.stringify(result.findings), /VNC/, name);
+  }
+  const login = read(scan(row("LISTEN", "TCP", "*", "22", "", "?", ""), row("SHARING", '"com.openssh.sshd" => enabled')));
+  assert.deepEqual(login.findings.map((one) => one.title), ["Remote Login is switched on"]);
+  const stranger = read(reports.netstat, `tcp4 0 0 192.168.1.20.5900 ${OUTSIDE}.51822 ESTABLISHED`);
+  assert.deepEqual([stranger.verdict, finding(stranger, "inbound-5900").title], ["alert", "Someone is connected to this computer over Screen Sharing"]);
+  assert.equal(read("tcp 0 0 0.0.0.0:5900 0.0.0.0:* LISTEN", "tcp 0 0 192.168.1.20:50000 142.250.80.46:443 ESTABLISHED").verdict, "alert", "Linux");
+});
+
+test("a stranger on a backdoor port, in a report that does not show open ports", () => {
+  const result = read(win("192.168.1.20:4444", `${OUTSIDE}:51822`, "ESTABLISHED"));
+  assert.equal(result.verdict, "review");
+  assert.match(result.text, /^Another computer is connected to this one\./);
+  assert.match(finding(result, "on-4444").detail, /203\.0\.113\.25/);
+});
+
+test("a remote-control app is found by a connection inside the computer, which is not written out", () => {
+  const conn = (port) => read(scan(row("CONN", "TCP", "127.0.0.1", "52000", "127.0.0.1", port, "Established", "70", "AnyDesk.exe", "")));
+  assert.deepEqual(finding(conn("49672"), "tool-AnyDesk").evidence, ["AnyDesk.exe is running"]);
+  assert.match(finding(conn("3389"), "tool-AnyDesk").evidence[0], /127\.0\.0\.1:3389/);
+});
+
+test("the commands we name when we could not read a text give text that we can read", () => {
+  const { text } = read("hello");
+  const commands = {
+    "netstat -ano (Windows)": ["windows-netstat", win("0.0.0.0:3389", "0.0.0.0:0", "LISTENING")],
+    "netstat -an (Mac)": ["macos-netstat", "tcp4 0 0 *.22 *.* LISTEN"],
+    "ss -tunap (Linux)": ["ss", 'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))'],
+  };
+  for (const [command, [format, output]] of Object.entries(commands)) {
+    assert.ok(text.includes(command), command);
+    const result = read(output);
+    assert.deepEqual([result.format, result.listening], [format, 1], command);
+  }
+});
+
+test("one is not many", () => {
+  assert.deepEqual([0, 1, 2].map((n) => counted(n, "open port")), ["0 open ports", "1 open port", "2 open ports"]);
+  assert.equal(counted(1, "internet address", "internet addresses"), "1 internet address");
+});
+
+test("a Mac cuts long IPv6 addresses, so two that look the same are not one computer", () => {
+  const result = read("tcp6 0 0 *.5900 *.* LISTEN", "tcp6 0 0 2001:db8:1:2.5900 2001:db8:1:2.51822 ESTABLISHED");
+  assert.match(finding(result, "inbound-5900").detail, /local network/);
+});
+
+test("when Windows does not give the list of administrators, the report says so", () => {
+  const result = read(scan(row("INFO", "admins", "unknown")));
+  assert.deepEqual([result.verdict, result.ids], ["clear", ["admins-unknown"]]);
+});
+
 // ---- the report is in another language or form
+
+test("our scanner on an old, translated Windows: the state word is copied as it is", () => {
+  const live = (state) => read(scan(row("LISTEN", "TCP", "0.0.0.0", "3389", "1320", "svchost.exe", ""), row("CONN", "TCP", "192.168.1.20", "3389", OUTSIDE, "51822", state, "1320", "svchost.exe", "")));
+  for (const state of ["ESTABLISHED", "Established", "HERGESTELLT", "CONNEXION ÉTABLIE", "???"]) assert.equal(live(state).verdict, "alert", state);
+  assert.match(finding(live("???"), "inbound-3389").detail, /may already have ended/);
+  for (const state of ["CLOSE_WAIT", "SCHLIESSEN_WARTEN"]) assert.equal(finding(live(state), "inbound-3389"), undefined, state);
+});
 
 test("translated Windows: open ports and connections are read", () => {
   const german = read("  Proto  Lokale Adresse  Remoteadresse  Status  PID", win("0.0.0.0:3389", "0.0.0.0:0", "ABHÖREN"), win("[::]:3389", "[::]:0", "ABHÖREN"), win("192.168.1.20:3389", `${OUTSIDE}:51822`, "HERGESTELLT"));
@@ -205,12 +367,12 @@ test("a file written by PowerShell (UTF-16)", () => {
 // ---- the report does not show everything
 
 test("no lines about open doors: not all clear, and how to get a full report", () => {
-  for (const [line, command] of [[WIN_WEB, "netstat -ano"], ["ESTAB 0 0 192.168.1.20:50000 142.250.80.46:443", "sudo ss -tunap"], ["tcp4 0 0 192.168.1.20.50000 142.250.80.46.443 ESTABLISHED", "netstat -an"]]) {
+  for (const line of [WIN_WEB, "ESTAB 0 0 192.168.1.20:50000 142.250.80.46:443", "tcp4 0 0 192.168.1.20.50000 142.250.80.46.443 ESTABLISHED"]) {
     const result = read(line);
     notClear(result, "no-listen");
     assert.equal(result.title, "We can't say all clear");
     assert.match(result.text, /we do not know which doors are open/);
-    assert.ok(result.text.includes(`run our free scanner or paste everything that ${command} shows`), result.text);
+    assert.match(result.text, /^For a full check, run our free scanner\. It needs no password\./);
   }
 });
 
@@ -262,7 +424,13 @@ test("our scanner without administrator rights: green with one honest sentence, 
 });
 
 test("without an all clear, the next step comes first and the reasons after it", () => {
-  assert.match(read(WIN_WEB).text, /^For a full check, run our free scanner .* We found no remote access .* we do not know which doors are open/);
+  assert.match(read(WIN_WEB).text, /^For a full check, run our free scanner\. .*We found no remote access .* we do not know which doors are open/);
+});
+
+test("no message asks for sudo or a password: a stranger on the phone does that", () => {
+  const texts = ["ss -tn", "ss -tunap", "Linux netstat", "Linux netstat, IPv4 in IPv6", "lsof", "macOS netstat", "our scanner"].map((name) => read(IN[name](3389)).text);
+  texts.push(read("Safari 502 anna 7u IPv4 0x1 0t0 TCP 192.168.1.20:50000->142.250.80.46:443 (ESTABLISHED)").text, read("hello").text, read("").text);
+  for (const text of texts) assert.doesNotMatch(text.replace("It needs no password.", ""), /sudo|password/i, text);
 });
 
 test("a finding stays first, and what is missing is still said", () => {
@@ -281,7 +449,12 @@ test("text that cannot be read never looks clean, and an empty box is only empty
 
 test("odd text does not freeze the page", () => {
   const start = performance.now();
-  for (const piece of [":", ".", "1.", "a", "*", "]", "("]) read(piece.repeat(100_000));
+  for (const piece of [":", ".", "1.", "a", "*", "]", "(", ">", "->", " "]) {
+    for (const start of ["", "tcp ", "CONN TCP "]) {
+      read(start + piece.repeat(100_000));
+      condenseForAI(start + piece.repeat(100_000));
+    }
+  }
   assert.ok(performance.now() - start < 5000);
 });
 

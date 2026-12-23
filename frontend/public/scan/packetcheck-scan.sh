@@ -12,7 +12,7 @@
 # or of another user: only an administrator can see its name.
 
 OUT="${PACKETCHECK_OUT:-$HOME/packetcheck-report.txt}"
-TOOLS='teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|ammyy|vnc|x11vnc|netsupport|atera|meshagent|simplehelp|supremo|remotepc|zohoassist|dwagent|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|frps|socat|ncat|netcat|remoting_host|chrome-remote-desktop|beyondtrust|bomgar|nomachine|nxserver|pulseway|ninjarmm|syncro|meterpreter|sliver|havoc|hoptodesk|todesk|getscreen'
+TOOLS='teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|ammyy|vnc|x11vnc|netsupport|atera|meshagent|simplehelp|supremo|remotepc|zohoassist|dwagent|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|frps|socat|ncat|netcat|remoting_host|chrome-remote-desktop|beyondtrust|bomgar|nomachine|nxserver|pulseway|ninjarmm|syncro|meterpreter|sliver|havoc|hoptodesk|(^|[^u])todesk|getscreen'
 OS=$(uname -s)
 START=$(date +%s)
 
@@ -42,7 +42,12 @@ echo '  [1/5] Network connections'
 # The system's own list: open ports and connections of every user, but no program names.
 FULL=1
 if [ "$OS" = "Darwin" ]; then LIST=$(netstat -anl -p tcp 2>/dev/null) || FULL=0
-else LIST=$(ss -tan 2>/dev/null) || LIST=$(LC_ALL=C netstat -tan 2>/dev/null) || FULL=0
+elif ! LIST=$(ss -tan 2>/dev/null); then
+  # Keep what ss gave before its error, and add what netstat gives. Double lines are dropped below.
+  OTHER=$(LC_ALL=C netstat -tan 2>/dev/null) || FULL=0
+  case "$OTHER" in *LISTEN*|*ESTAB*) ;; *) FULL=0 ;; esac
+  LIST="$LIST
+$OTHER"
 fi
 # lsof names the program, but without sudo it sees only your own ones. So first its lines (O), then what only the
 # system's list has (S), with a "?" for the program. P: every running program with its path.
@@ -55,12 +60,12 @@ fi
   function cut_port(s) {
     sub(/^\[/, "", s)
     if (!match(s, /[:.][0-9*]+$/)) { addr = s; port = ""; return }
-    addr = substr(s, 1, RSTART - 1); port = substr(s, RSTART + 1); sub(/\]$/, "", addr)
+    addr = substr(s, 1, RSTART - 1); port = substr(s, RSTART + 1); sub(/\]/, "", addr) # ss: [::1]%lo:22
   }
   function row(l, r, state, pid, name, path,    la, lp, key) {
     cut_port(l); la = addr; lp = port
     # A door only for this computer must not hide the same port open to others.
-    key = (la ~ /^(127\.|::1$|::ffff:127\.)/ ? "own " : "open ") lp
+    key = (la ~ /^(127\.|::1(%|$)|::ffff:127\.)/ ? "own " : "open ") lp
     if (r != "") {
       cut_port(r); key = tolower(addr)
       sub(/^::ffff:/, "", key); sub(/%.*/, "", key); sub(/^fe80:.*/, "fe80", key) # lsof and netstat write these in two ways
@@ -84,6 +89,8 @@ echo '  [2/5] Remote logins and sharing'
 who 2>/dev/null | while read -r line; do emit SESSION "$line" >> "$OUT"; done
 if [ "$OS" = "Darwin" ]; then
   launchctl print-disabled system 2>/dev/null | grep -E '"com.openssh.sshd"|"com.apple.screensharing"' | while read -r line; do emit SHARING "$line" >> "$OUT"; done
+  # macOS keeps this file while Remote Management is on.
+  [ -e "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd" ] && emit SHARING '"com.apple.RemoteManagement" => enabled' >> "$OUT"
 fi
 
 echo '  [3/5] Remote-control programs'
