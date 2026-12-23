@@ -257,7 +257,8 @@ const CORE: Guide[] = [
         </dl>
 
         <h2>On Mac and Linux</h2>
-        <p>The same ideas apply. These commands show listening ports and live connections with program names:</p>
+        <p>The same ideas apply. These commands show listening ports and live connections with program names.
+          Our free scanner needs no password.</p>
         <Cmd>{`lsof -i -n -P          # macOS and Linux
 ss -tunap               # Linux (run with sudo to see every program)
 netstat -an             # macOS, without program names`}</Cmd>

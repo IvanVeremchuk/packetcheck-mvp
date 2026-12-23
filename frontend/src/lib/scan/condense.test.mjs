@@ -40,6 +40,43 @@ test("lines inside the computer are sent when they have a login port: a tunnel l
   assert.equal(condenseForAI([...kept, ...dropped].join("\n")).text, kept.join("\n"));
 });
 
+test("no connection inside the computer is sent, whatever the report looks like: /legal promises that", () => {
+  const ours = (a, b, port = 49672) => ["CONN", "TCP", a, "52000", b, port, "Established", "70", "abc.exe"].join("\t");
+  const shapes = {
+    "own address on both sides": (port) => ours("192.168.1.20", "192.168.1.20", port),
+    "own address, netstat": (port) => `  TCP    192.168.1.20:52000    192.168.1.20:${port}    ESTABLISHED    70`,
+    "127.0.0.2": (port) => ours("127.0.0.1", "127.0.0.2", port),
+    "127.0.0.2, netstat": (port) => `  TCP    127.0.0.1:52000    127.0.0.2:${port}    ESTABLISHED    70`,
+    "spaces for tabs": (port) => ours("127.0.0.1", "127.0.0.1", port).replace(/\t/g, " "),
+    quoted: (port) => `> ${ours("127.0.0.1", "127.0.0.1", port)}`,
+    lsof: (port) => `node 70 anna 3u IPv4 0x1 0t0 TCP 127.0.0.1:52000->127.0.0.1:${port} (ESTABLISHED)`,
+    "lsof, IPv6": (port) => `node 70 anna 3u IPv6 0x1 0t0 TCP [::1]:52000->[::1]:${port} (CLOSE_WAIT)`,
+    "lsof, names": (port) => `node 70 anna 3u IPv4 0x1 0t0 TCP localhost:52000->localhost:${port} (ESTABLISHED)`,
+    ss: (port) => `ESTAB 0 0 [::1]%lo:52000 [::1]%lo:${port} users:(("node",pid=70,fd=3))`,
+    "ss with tcp": (port) => `tcp TIME-WAIT 0 0 127.0.0.1:52000 127.0.0.1:${port}`,
+    "Linux netstat": (port) => `tcp6 0 0 ::1:52000 ::1:${port} ESTABLISHED 70/node`,
+    "IPv4 in IPv6": (port) => `tcp6 0 0 ::ffff:127.0.0.1:52000 ::ffff:127.0.0.1:${port} ESTABLISHED 70/node`,
+    "Mac netstat": (port) => `tcp6 0 0 ::1.52000 ::1.${port} ESTABLISHED`,
+    "Mac netstat, UDP": (port) => `udp4 0 0 127.0.0.1.52000 127.0.0.1.${port}`,
+    "short computer names, lsof": (port) => `node 70 anna 3u IPv4 0x1 0t0 TCP my-mac:52000->my-mac:${port} (ESTABLISHED)`,
+    "short computer names, netstat": (port) => `tcp4 0 0 my-mac.52000 my-mac.${port} ESTABLISHED`,
+    "in a table": (port) => `| TCP | 127.0.0.1:52000 | 127.0.0.1:${port} | ESTABLISHED |`,
+    "in a list": (port) => `12. TCP 127.0.0.1:52000 127.0.0.1:${port} ESTABLISHED`,
+    "PowerShell table": (port) => `127.0.0.1 52000 127.0.0.1 ${port} Established`,
+  };
+  for (const [name, shape] of Object.entries(shapes)) {
+    assert.equal(condenseForAI(`${line(1)}\n${shape(49672)}\n${line(2)}`).text, `${line(1)}\n${line(2)}`, name);
+    assert.equal(condenseForAI(shape(3389)).text, shape(3389), `${name}, login port`);
+  }
+  assert.equal(condenseForAI(`${line(1)}\n [chrome.exe]\n  TCP    127.0.0.1:52000    127.0.0.1:49672    ESTABLISHED\n [node.exe]`).text, `${line(1)}\n [chrome.exe]`);
+});
+
+test("open ports, other computers and other lines stay in", () => {
+  const kept = ["  TCP    0.0.0.0:135    0.0.0.0:0    LISTENING    1048", "  TCP    [::]:135    [::]:0    LISTENING    1048", "tcp4 0 0 *.7000 *.* LISTEN", "LISTEN 0 1 127.0.0.1:631 0.0.0.0:*", "udp4 0 0 *.5353 *.*",
+    "CONN\tTCP\t192.168.1.20\t50000\t192.168.1.7\t445\tEstablished\t4\tSystem", "tcp6 0 0 2001:db8:1:2.50000 2001:db8:1:2.443 ESTABLISHED", "TASK\tuser-crontab\t0 5 0 5 /bin/x", "SESSION\tanna console Dec 22 10:00"];
+  assert.equal(condenseForAI(kept.join("\n")).text, kept.join("\n"));
+});
+
 test("one endless line is cut, and counts as not fully read", () => {
   assert.deepEqual(condenseForAI("y".repeat(50), 10), { text: "y".repeat(10), readLines: 0, totalLines: 1, cut: true });
 });

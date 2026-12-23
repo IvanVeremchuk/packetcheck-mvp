@@ -189,7 +189,8 @@ const MAC_SHARING: Array<[RegExp, string]> = [
 ];
 
 // Programs that use some of the ports above for normal work: then the finding is yellow, not red.
-const DEVELOPER = /^(com\.docke[\w.]*|docker-pr\w*|node|java)(\.exe)?$/i;
+const DOCKER = /^(com\.docke[\w.]*|docker-pr\w*)(\.exe)?$/i;
+const DEVELOPER = new RegExp(`${DOCKER.source}|^(node|java)(\\.exe)?$`, "i");
 const IRC_CHAT = /^(hexchat|mirc|irssi|weechat\S*|konversat\w*|kvirc\S*)(\.exe)?$/i;
 const MAC_SCREEN = /^(launchd|screensha\w*|ARDAgent)$/;
 
@@ -214,14 +215,22 @@ export function isPrivate(addr?: string): boolean {
 /** A name without a dot, like OLGA-LAPTOP. Windows also shortens names from the internet to this, so it can be anywhere. */
 const isBareName = (addr: string) => !/[.:]/.test(addr);
 
+/** Without the parts that tools write in different ways: ::ffff: and the network card (%lo). */
+const plain = (addr: string) => addr.replace(/^::ffff:/i, "").replace(/\]?%.*$/, "").toLowerCase();
+
 function isLoopback(addr?: string): boolean {
   if (!addr) return false;
-  const a = addr.replace(/^::ffff:/i, "");
+  const a = plain(addr);
   return /^127\./.test(a) || a === "::1" || a === "localhost";
 }
 
 /** Both ends on this computer: a loopback address, or the computer's own address on both sides. */
-const isInside = (c: Socket) => isLoopback(c.localAddr) || isLoopback(c.remoteAddr) || c.localAddr === c.remoteAddr;
+const isInside = ({ localAddr, remoteAddr = "" }: Pick<Socket, "localAddr" | "remoteAddr">) => {
+  const a = plain(localAddr);
+  // netstat on a Mac cuts long IPv6 addresses: then two that look the same can be two computers.
+  const whole = !a.includes(":") || a.includes("::") || a.split(":").length === 8;
+  return isLoopback(localAddr) || isLoopback(remoteAddr) || (whole && a === plain(remoteAddr));
+};
 
 /** Two public IPv6 addresses with the same first half are in the same network, for example at home. */
 const sameNetwork = (a: string, b: string) => {
@@ -231,7 +240,7 @@ const sameNetwork = (a: string, b: string) => {
 
 /** Address and port. A name instead of a number that we do not know gives port 0 and the name. */
 function splitHostPort(s: string): [string, number, string?] {
-  const t = s.trim().replace(/^\[/, "");
+  const t = s.trim().replace(/^\[([^\]]*)\]/, (_, address) => address); // [::1]:22 and, in ss, [::1]%lo:22
   const m = t.match(/^(.*?)\]?[:.](\*|[\w-]+)$/);
   if (!m) return [t, 0];
   if (m[2] === "*") return [m[1], 0];
@@ -284,6 +293,7 @@ type Extra = {
   complete?: boolean;
   elevated?: boolean;
   allConnections?: boolean;
+  adminsUnknown?: boolean;
 };
 
 /** What parsing noticed about the text itself. */
@@ -308,6 +318,7 @@ function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: 
       case "INFO":
         if (f[1] === "os") os = rest(2);
         if (f[1] === "seconds") extra.complete = true;
+        if (f[1] === "admins") extra.adminsUnknown = f[2] === "unknown";
         if (f[1] === "connections") extra.allConnections = f[2] === "all";
         if (f[1] === "elevated") extra.elevated = f[2] === "1";
         break;
@@ -515,6 +526,30 @@ export function analyze(input: string): ScanResult {
   const listenPorts = new Set(listening.filter((s) => !isLoopback(s.localAddr)).map((s) => s.localPort));
 
   const macSharing = extra.sharing.flatMap((line) => MAC_SHARING.filter(([on]) => on.test(line)).map(([, name]) => [name, line]));
+  const isOn = (name: string) => macSharing.some(([one]) => one === name);
+  /** The switch in System Settings behind this port, when the Mac's own program answers there. Like Remote Desktop on Windows. */
+  const macSwitch = (s: Socket) => {
+    const screen = isOn("Screen Sharing") || !isOn("Remote Management") ? "Screen Sharing" : "Remote Management";
+    if (s.localPort === 5900 && (s.process ? MAC_SCREEN.test(s.process) : format === "macos-netstat" || isOn(screen))) return screen;
+    if (s.localPort === 22 && isOn("Remote Login") && (!s.process || /^(launchd|sshd)/.test(s.process))) return "Remote Login";
+  };
+  const switchedOn = (name: string) => ({
+    id: `sharing-${name}`,
+    severity: "medium" as const,
+    title: `${name} is switched on`,
+    detail:
+      name === "Remote Login"
+        ? "Someone who knows a password of this Mac can sign in from another computer and run commands."
+        : "Someone with access can see and control the screen of this Mac from another computer.",
+    action: `System Settings → General → Sharing → turn off ${name}, unless you use it.`,
+  });
+
+  // Who is connected to a port of this computer from the internet, or from a place that a bare name does not show.
+  const visitors = new Map<number, Socket>();
+  for (const c of conns) {
+    if (isInside(c) || isPrivate(c.remoteAddr) || sameNetwork(c.localAddr, c.remoteAddr!) || /^SYN/i.test(c.state ?? "")) continue;
+    if (!visitors.has(c.localPort)) visitors.set(c.localPort, c);
+  }
   const maybeEnded = "We do not know the word for its state, so the connection may already have ended.";
 
   // 1. Someone connected in right now over a remote-login port. Only the port on this side counts: port 3389 or 22 on
@@ -543,6 +578,7 @@ export function analyze(input: string): ScanResult {
       continue;
     }
     const login = LOGIN_NAMES.includes(inboundPort.name);
+    const name = macSwitch(c) ?? inboundPort.name;
     if (!login && seenOpen) continue; // rule 2 has it
     if (!seenOpen || c.unsure) {
       // No line says that this port is open (netstat -n, ss -tn, a part of a report), or the state is not clear.
@@ -553,7 +589,7 @@ export function analyze(input: string): ScanResult {
         {
           id: `inbound-${c.localPort}`,
           severity: outside && login && !outgoing ? "high" : "medium",
-          title: `A connection uses this computer's port for ${inboundPort.name}`,
+          title: `A connection uses this computer's port for ${name}`,
           detail: [
             `${who} (${c.remoteAddr}) is connected to port ${c.localPort} of this computer.`,
             outgoing
@@ -575,7 +611,7 @@ export function analyze(input: string): ScanResult {
         {
           id: `inbound-${c.localPort}`,
           severity: outside ? "high" : "medium",
-          title: `Someone is connected to this computer over ${inboundPort.name}`,
+          title: `Someone is connected to this computer over ${name}`,
           detail: `${who} (${c.remoteAddr}) is logged in to this computer right now.`,
           action: outside
             ? "Unplug from the internet or turn off Wi-Fi now, then change your passwords from a different device."
@@ -599,18 +635,20 @@ export function analyze(input: string): ScanResult {
   for (const [key, { from, to }] of inner) {
     const port = parseInt(key);
     const { name } = portInfo(port, extra.rdpPort);
-    // A program that passes connections on. Over SSH itself, the SSH programs are the normal ones.
+    // A program that passes connections on. Over SSH itself, the SSH programs are the normal ones, and PuTTY can do Telnet.
     const passesOn = (program?: string) =>
-      !!program && (/tunnel|shell/.test(toolFor(program)?.kind ?? "") || (SSH_PROGRAM.test(program) && name !== "SSH remote login"));
+      !!program && !(/^putty/i.test(program) && name === "Telnet") &&
+      (/tunnel|shell/.test(toolFor(program)?.kind ?? "") || (SSH_PROGRAM.test(program) && name !== "SSH remote login"));
     // The tunnel itself answers on this port: the way from this computer to another one, not into this one.
     if (passesOn(to?.process || listening.find((s) => s.localPort === port && s.process)?.process)) continue;
+    const shown = (to && macSwitch(to)) ?? name;
     const program = from?.process;
     const tunnel = passesOn(program);
     add(
       {
         id: `inside-${port}`,
         severity: tunnel ? "high" : "medium",
-        title: tunnel ? `Someone may be using ${name} through a tunnel` : `This computer is connected to itself over ${name}`,
+        title: tunnel ? `Someone may be using ${shown} through a tunnel` : `This computer is connected to itself over ${shown}`,
         detail: [
           `${program || "A program"} on this computer is connected to the computer's own port ${port}.`,
           tunnel
@@ -631,10 +669,28 @@ export function analyze(input: string): ScanResult {
     if (isLoopback(s.localAddr)) continue;
     const known = portInfo(s.localPort, extra.rdpPort);
     if (!known) continue;
-    const developer = known.name === "a common backdoor port" && DEVELOPER.test(s.process ?? "");
-    // The Mac's own Screen Sharing is like Remote Desktop on Windows: a switch in the settings, not a strange program.
-    const macScreen = known.name === "VNC screen sharing" && (s.process ? MAC_SCREEN.test(s.process) : macSharing.some(([name]) => name !== "Remote Login"));
-    const severity = developer || macScreen ? "medium" : known.severity;
+    const onMac = macSwitch(s);
+    if (onMac) {
+      add(switchedOn(onMac), fmtSocket(s));
+      continue;
+    }
+    // A stranger on a login port is a finding of its own (rule 1).
+    const visitor = LOGIN_NAMES.includes(known.name) ? undefined : visitors.get(s.localPort);
+    const usual = known.name === "a common backdoor port" ? DEVELOPER : known.name === "VNC screen sharing" ? DOCKER : null;
+    const developer = !visitor && !visitors.has(s.localPort) && !!usual?.test(s.process ?? "");
+    const severity = developer ? "medium" : known.severity;
+    if (visitor) {
+      add(
+        {
+          id: `on-${s.localPort}`,
+          severity,
+          title: `Another computer is connected to ${known.name} (port ${s.localPort})`,
+          detail: `${visitor.remoteAddr} ${visitor.unsure ? `has a connection to it. ${maybeEnded}` : "is connected to it right now."} ${isBareName(visitor.remoteAddr!) ? "The name alone does not show where that computer is." : "It is not in your own network."}`,
+          action: "If this is not you or someone you trust, disconnect from the internet, note the program name and run a full antivirus scan.",
+        },
+        fmtSocket(visitor),
+      );
+    }
     add(
       {
         id: `listen-${known.name}`,
@@ -642,7 +698,7 @@ export function analyze(input: string): ScanResult {
         title: `${known.name[0].toUpperCase()}${known.name.slice(1)} is open (port ${s.localPort})`,
         detail: developer
           ? `${known.note} But ${s.process} is a tool for developers, and they use this port for normal work too.`
-          : macScreen ? "The Mac's own Screen Sharing is waiting for someone to view and control the screen." : known.note,
+          : known.note,
         action: developer
           ? "If nobody writes software on this computer, find out who installed that program."
           : severity === "high"
@@ -820,21 +876,7 @@ export function analyze(input: string): ScanResult {
       "Remote Assistance enabled",
     );
   }
-  for (const [name, line] of macSharing) {
-    add(
-      {
-        id: `sharing-${name}`,
-        severity: "medium",
-        title: `${name} is switched on`,
-        detail:
-          name === "Remote Login"
-            ? "Someone who knows a password of this Mac can sign in from another computer and run commands."
-            : "Someone with access can see and control the screen of this Mac from another computer.",
-        action: `System Settings → General → Sharing → turn off ${name}, unless you use it.`,
-      },
-      line,
-    );
-  }
+  for (const [name, line] of macSharing) add(switchedOn(name), line);
   for (const s of extra.sessions) {
     // The number is there only while someone is connected. The state after it is in the language of Windows.
     if (/rdp-tcp#\d+/i.test(s) && !/\b(disc|down|idle|listen)\b/i.test(s)) {
@@ -948,6 +990,19 @@ export function analyze(input: string): ScanResult {
     );
   }
 
+  if (extra.adminsUnknown) {
+    add(
+      {
+        id: "admins-unknown",
+        severity: "info",
+        title: "The accounts with admin rights are not in this report",
+        detail: "The scanner could not list them on this computer.",
+        action: "Look at them yourself: Settings → Accounts → Other users.",
+      },
+      "no list of administrator accounts",
+    );
+  }
+
   const gaps: Gap[] = [];
   if (format === "packetcheck" || sockets.length > 0) {
     if (listening.length === 0) gaps.push("no-listen");
@@ -985,9 +1040,23 @@ export function analyze(input: string): ScanResult {
   };
 }
 
-// The lines worth sending for the AI second opinion: drops loopback chatter so
-// the request stays small (and cheap), but keeps loopback lines with a login port: a tunnel looks like that. A report that is still too long is cut at the end of a
-// line, and the page says how much was read.
+/** The two ports, when a line of any report is a connection inside this computer. An open port (nothing on its other side) is not one. */
+function insidePorts(line: string): number[] | null {
+  const words = line.split(/[\s|]+/);
+  const columns = line.match(/^(?:CONN\s+TCP\s+)?(\S+)\s+(\d{1,5})\s+(\S+)\s+(\d{1,5})(?:\s|$)/i); // our scanner, or a PowerShell table
+  const arrow = words.find((word) => word.includes("->")); // lsof
+  let ends: Array<[string, number, string?]> = [];
+  if (columns) ends = [[columns[1], Number(columns[2])], [columns[3], Number(columns[4])]];
+  else if (arrow) ends = arrow.split("->").map(splitHostPort);
+  else if (/^(tcp|udp|estab|syn|time|clos|fin|last|unconn)/i.test(words[0])) ends = words.slice(1).filter((word) => /[^:.][\]:.]{1,3}(\*|[\w-]+)$/.test(word)).slice(0, 2).map(splitHostPort);
+  if (ends.length !== 2 || ends.some(([addr]) => /^(\*|0\.0\.0\.0|::|)$/.test(addr))) return null;
+  const [[localAddr, a], [remoteAddr, b]] = ends;
+  return (!columns || /[.:]|^localhost$/.test(localAddr)) && isInside({ localAddr, remoteAddr }) ? [a, b] : null;
+}
+
+// The lines worth sending for the AI second opinion: without the connections inside this computer, except those to a
+// login port, because a tunnel looks like that. The privacy page (/legal) promises this. A report that is still too long
+// is cut at the end of a line, and the page says how much was read.
 export type Condensed = { text: string; readLines: number; totalLines: number; cut: boolean };
 
 export function condenseForAI(text: string, maxChars = 24000): Condensed {
@@ -995,19 +1064,17 @@ export function condenseForAI(text: string, maxChars = 24000): Condensed {
   let length = 0;
   let totalLines = 0;
   let cut = false;
-  const rdpPort = Number(text.match(/^RDP\tport\t(\d+)/m)?.[1]);
-  const chatter = (...ports: string[]) => !ports.some((port) => isLogin(Number(port), rdpPort));
+  const rdpPort = Number(text.match(/^[>\t ]{0,9}RDP\s+port\s+(\d+)/m)?.[1]);
+  const chatter = (ports: number[] | null) => !!ports && !ports.some((port) => isLogin(port, rdpPort));
+  let dropped = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (!line) continue;
-    if (/^(CONN|LISTEN)\t/.test(line)) {
-      const f = line.split("\t");
-      if (f[0] === "CONN" && isLoopback(f[4]) && chatter(f[3], f[5])) continue;
-      if (f[0] === "LISTEN" && isLoopback(f[2]) && chatter(f[3])) continue;
-    } else {
-      const inside = line.match(/(?:127\.0\.0\.1|\[::1\]|::1)[:.](\d+)\s+(?:127\.0\.0\.1|\[::1\]|::1)(?:[:.](\d+))?/);
-      if (inside && chatter(inside[1], inside[2])) continue;
-    }
+    const clean = line.replace(/^[>|\s]+/, "").replace(/^(\d{1,4}[.)]|[-*])\s+/, ""); // also quoted in a mail, in a table or in a list
+    if (dropped && /^\[[^\]]+\]$/.test(clean)) continue; // netstat -b: the program of the line before
+    const own = clean.match(/^LISTEN\s+TCP\s+(\S+)\s+(\d+)/);
+    dropped = chatter(own ? (isLoopback(own[1]) ? [Number(own[2])] : null) : insidePorts(clean));
+    if (dropped) continue;
     totalLines += 1;
     const newLength = length + line.length + (keep.length ? 1 : 0);
     if (cut || newLength > maxChars) {

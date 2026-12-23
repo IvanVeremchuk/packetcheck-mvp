@@ -62,6 +62,11 @@ if ($tcp) {
 else {
   # Older systems: fall back to netstat. It translates the state, so an open port is known by its empty
   # other side (0.0.0.0:0), and a connection that has ended by process 0. The process id is always last.
+  # Windows can also list the states untranslated, but without process ids. So look the state up there.
+  $states = @{}
+  foreach ($c in [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections()) {
+    $states["$($c.LocalEndPoint) $($c.RemoteEndPoint)"] = [string]$c.State
+  }
   foreach ($line in (netstat -ano)) {
     $f = ($line.Trim() -split '\s+')
     if ($f.Count -lt 5 -or $f[0] -ne 'TCP') { continue }
@@ -72,7 +77,10 @@ else {
       $netPids[$id] = $true
     }
     elseif ($id -ne 0) {
-      Emit @('CONN', 'TCP', $f[1].Substring(0, $lp), $f[1].Substring($lp + 1), $f[2].Substring(0, $rp), $f[2].Substring($rp + 1), ($f[3..($f.Count - 2)] -join ' '), $id, (ProcName $id), (ProcPath $id))
+      $state = $states["$($f[1]) $($f[2])"]
+      if (-not $state) { $state = $f[3..($f.Count - 2)] -join ' ' }
+      if (($state -replace '_', '') -match '^(CloseWait|FinWait|LastAck|Closing|Closed|TimeWait|SynRec|DeleteTcb)') { continue }
+      Emit @('CONN', 'TCP', $f[1].Substring(0, $lp), $f[1].Substring($lp + 1), $f[2].Substring(0, $rp), $f[2].Substring($rp + 1), $state, $id, (ProcName $id), (ProcPath $id))
       $netPids[$id] = $true
     }
   }
@@ -148,11 +156,13 @@ else {
   # The group has another name in other languages. The names stand between a line of dashes and a last sentence.
   $sid = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
   $group = $sid.Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
+  $lines = if ($group) { net localgroup $group 2>$null }
   $take = $false
-  $names = foreach ($l in (net localgroup $group 2>$null)) {
+  $names = @(foreach ($l in $lines) {
     if ($l -match '^-{5,}') { $take = $true } elseif ($take -and $l.Trim()) { $l.Trim() }
-  }
-  foreach ($n in ($names | Select-Object -SkipLast 1)) { Emit @('ADMIN', $n, '') }
+  })
+  if ($names.Count -gt 1) { foreach ($n in $names[0..($names.Count - 2)]) { Emit @('ADMIN', $n, '') } }
+  else { Emit @('INFO', 'admins', 'unknown') }
 }
 
 Write-Host '  [6/6] Antivirus status' -ForegroundColor Gray
@@ -161,7 +171,8 @@ if ($mp) {
   Emit @('AV', 'defender_realtime', $(if ($mp.RealTimeProtectionEnabled) { 1 } else { 0 }))
   Emit @('AV', 'defender_antivirus', $(if ($mp.AntivirusEnabled) { 1 } else { 0 }))
 }
-$pref = Get-MpPreference
+# Without administrator rights Windows gives a note here instead of the list.
+$pref = if ($isAdmin) { Get-MpPreference }
 if ($pref) {
   foreach ($x in @($pref.ExclusionPath) + @($pref.ExclusionProcess)) {
     if ($x -and $x -notmatch 'N/A') { Emit @('AV', 'exclusion', $x) }

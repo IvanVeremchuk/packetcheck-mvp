@@ -91,7 +91,8 @@ export default function DocsPage() {
         <section aria-labelledby="formats-title" className="pc-docs__block">
           <h2 id="formats-title">Paste your own output</h2>
           <p className="pc-docs__lead">
-            Skip the scanner if you already have a connection list. The checker on the home page reads these:
+            Our scanner needs no password. But if you already have a connection list, you can skip the scanner:
+            the checker on the home page reads these:
           </p>
           <dl className="pc-docs__list">
             {FORMATS.map(([cmd, text]) => (

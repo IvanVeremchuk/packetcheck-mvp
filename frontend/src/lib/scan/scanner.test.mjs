@@ -65,6 +65,9 @@ test("the Windows scanner does not look for words that Windows translates", () =
   // There is no PowerShell here to run it, so this reads its text.
   const script = readFileSync(new URL("../../../public/scan/packetcheck-scan.ps1", import.meta.url), "utf8");
   assert.doesNotMatch(script, /'(LISTENING|ESTABLISHED|SYN_SENT|Active)'|command completed|localgroup administrators/);
+  assert.match(script, /\$pref = if \(\$isAdmin\) \{ Get-MpPreference \}[^]*-notmatch 'N\/A'/, "exclusions only as administrator");
+  assert.match(script, /'INFO', 'admins', 'unknown'/);
+  assert.match(script, /CloseWait\|FinWait\|LastAck/, "connections that are closing are not live");
 });
 
 test("a list from the system that failed or was cut never looks complete", () => {
@@ -75,9 +78,30 @@ test("a list from the system that failed or was cut never looks complete", () =>
     for (const [system, command] of [["Linux", "ss"], ["Linux", "netstat"], ["Darwin", "netstat"]]) {
       const result = analyze(report(system, { lsof: LSOF, [command]: body }));
       assert.deepEqual([result.verdict, result.gaps.includes("part-list")], ["review", true], `${system}, ${command}: ${name}`);
-      assert.match(verdictText(result).text, /did not give its whole list of connections/);
+      assert.doesNotMatch(verdictText(result).text, /sudo|password/);
+      assert.match(verdictText(result).text, /Ask someone you know and trust, not someone who called you, .*did not give its whole list of connections/);
     }
   }
+});
+
+test("what the system's list gave before an error is kept, so a visible stranger is red", () => {
+  const lines = print("LISTEN 0 128 0.0.0.0:22 0.0.0.0:*", "ESTAB 0 0 192.168.1.20:22 203.0.113.25:51822");
+  for (const netstat of ["exit 127", "exit 0", print("tcp 0 0 0.0.0.0:22 0.0.0.0:* LISTEN") + "\nexit 1"]) {
+    const text = report("Linux", { ss: `${lines}\nexit 1`, netstat });
+    assert.deepEqual(sockets(text).length, 2, "nothing double");
+    assert.equal(analyze(text).verdict, "alert", netstat);
+    assert.ok(analyze(text).gaps.includes("part-list"), netstat);
+  }
+  assert.ok(!analyze(report("Linux", { ss: `${lines}\nexit 1`, netstat: print("tcp 0 0 0.0.0.0:22 0.0.0.0:* LISTEN") })).gaps.includes("part-list"), "netstat gave the whole list");
+});
+
+test("a door on [::1]%lo is only for this computer", () => {
+  const text = report("Linux", { ss: print("LISTEN 0 1 [::1]%lo:5900 [::]:*", "ESTAB 0 0 192.168.1.20:50000 142.250.80.46:443") });
+  assert.ok(sockets(text).includes("LISTEN TCP ::1%lo 5900  ?"), text);
+  assert.deepEqual(analyze(text).findings.map((finding) => finding.id), []);
+  // The report of the scanner before this fix, and ss pasted by hand.
+  assert.deepEqual(analyze(text.replace("::1%lo", "::1]%lo")).findings, []);
+  assert.deepEqual(analyze("LISTEN 0 1 [::1]%lo:5900 [::]:*\nESTAB 0 0 192.168.1.20:50000 142.250.80.46:443").findings, []);
 });
 
 test("a door only for this computer does not hide the same port open to others", () => {

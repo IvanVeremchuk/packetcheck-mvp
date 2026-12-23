@@ -49,7 +49,7 @@ test("a cut report limits the claim to the part that was read", () => {
   assert.match(say({ found: 5, checked: 5 }, true).text, /^All 5 public IPv4 addresses in the part the AI read were/);
   assert.equal(
     cutSummary({ readLines: 312, totalLines: 480 }),
-    "This report is too long for the AI: it read only the first 312 of 480 lines (not counting blank lines and connections inside your own computer). The rest was not read, and addresses that appear only there were not checked. The free rule check did read the whole report.",
+    "This report is too long for the AI: it read only the first 312 of 480 lines (not counting blank lines and ordinary connections inside your own computer). The rest was not read, and addresses that appear only there were not checked. The free rule check did read the whole report.",
   );
 });
 
