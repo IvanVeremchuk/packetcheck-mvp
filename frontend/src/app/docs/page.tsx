@@ -63,8 +63,9 @@ export default function DocsPage() {
           </div>
           <p className="pc-docs__note">
             The report is saved as <code>packetcheck-report.txt</code> on your Desktop (Windows) or in your
-            home folder (macOS and Linux), and copied to the clipboard. Run as administrator or with sudo to
-            name the programs behind every connection; the scan works without it.
+            home folder (macOS and Linux), and copied to the clipboard. The scan needs no
+            administrator rights. Without them, the report cannot name some programs of the system (macOS and
+            Linux) or show antivirus exclusions (Windows).
           </p>
         </section>
 

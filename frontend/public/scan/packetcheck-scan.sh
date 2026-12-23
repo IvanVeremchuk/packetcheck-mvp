@@ -6,8 +6,10 @@
 # things that start automatically and admin accounts, then saves a report you
 # can paste at packetcheck.net.
 #
-#   sh packetcheck-scan.sh            # quick scan as you
-#   sudo sh packetcheck-scan.sh       # also names processes owned by other users
+#   sh packetcheck-scan.sh
+#
+# It needs no administrator rights. A "?" in the report is a program of the system
+# or of another user: only an administrator can see its name.
 
 OUT="${PACKETCHECK_OUT:-$HOME/packetcheck-report.txt}"
 TOOLS='teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|ammyy|vnc|x11vnc|netsupport|atera|meshagent|simplehelp|supremo|remotepc|zohoassist|dwagent|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|frps|socat|ncat|netcat|remoting_host|chrome-remote-desktop|beyondtrust|bomgar|nomachine|nxserver|pulseway|ninjarmm|syncro|meterpreter|sliver|havoc|hoptodesk|todesk|getscreen'
@@ -24,16 +26,6 @@ emit() {
   printf '\n'
 }
 
-# Split "addr:port" or "addr.port" (macOS netstat) into two fields: addr<TAB>port
-split_addr() {
-  printf '%s\n' "$1" | awk '{
-    s=$0; sub(/^\[/, "", s);
-    n=match(s, /[:.][0-9*]+$/);
-    if (n==0) { print s "\t"; exit }
-    a=substr(s,1,n-1); p=substr(s,n+1); sub(/\]$/, "", a);
-    print a "\t" p }'
-}
-
 printf '\n  PacketCheck quick scan\n  Read-only. Nothing is changed or uploaded.\n\n'
 
 {
@@ -47,38 +39,46 @@ printf '\n  PacketCheck quick scan\n  Read-only. Nothing is changed or uploaded.
 } > "$OUT"
 
 echo '  [1/5] Network connections'
-SEEN=$(mktemp)
-if command -v lsof >/dev/null 2>&1; then
-  # lsof names the owning process. Without sudo it only sees your own processes.
-  lsof -nP -iTCP -sTCP:LISTEN,ESTABLISHED,SYN_SENT 2>/dev/null | awk 'NR>1' | while read -r cmd pid user fd type dev size node name state; do
-    state=$(printf '%s' "$state" | tr -d '()')
-    path=$(ps -o comm= -p "$pid" 2>/dev/null)
-    case "$state" in
-      LISTEN)
-        la=$(split_addr "$name")
-        emit LISTEN TCP "$(printf '%s' "$la" | cut -f1)" "$(printf '%s' "$la" | cut -f2)" "$pid" "$cmd" "$path" >> "$OUT"
-        printf '%s\n' "$(printf '%s' "$la" | cut -f2)" >> "$SEEN" ;;
-      ESTABLISHED|SYN_SENT)
-        l=${name%%->*}; r=${name#*->}
-        la=$(split_addr "$l"); ra=$(split_addr "$r")
-        emit CONN TCP "$(printf '%s' "$la" | cut -f1)" "$(printf '%s' "$la" | cut -f2)" "$(printf '%s' "$ra" | cut -f1)" "$(printf '%s' "$ra" | cut -f2)" "$state" "$pid" "$cmd" "$path" >> "$OUT" ;;
-    esac
-  done
+# The system's own list: open ports and connections of every user, but no program names.
+FULL=1
+if [ "$OS" = "Darwin" ]; then LIST=$(netstat -anl -p tcp 2>/dev/null) || FULL=0
+else LIST=$(ss -tan 2>/dev/null) || LIST=$(LC_ALL=C netstat -tan 2>/dev/null) || FULL=0
 fi
-# Listening ports owned by other users (sshd, screen sharing) that lsof could not see.
-if [ "$OS" = "Darwin" ]; then
-  netstat -an -p tcp 2>/dev/null | awk '$6=="LISTEN" {print $4}'
-else
-  (ss -tln 2>/dev/null | awk 'NR>1 {print $4}') || (netstat -tln 2>/dev/null | awk '$6=="LISTEN" {print $4}')
-fi | sort -u | while read -r addr; do
-  la=$(split_addr "$addr")
-  port=$(printf '%s' "$la" | cut -f2)
-  if ! grep -qx "$port" "$SEEN" 2>/dev/null; then
-    emit LISTEN TCP "$(printf '%s' "$la" | cut -f1)" "$port" "" "" "" >> "$OUT"
-    printf '%s\n' "$port" >> "$SEEN"
-  fi
-done
-rm -f "$SEEN"
+# lsof names the program, but without sudo it sees only your own ones. So first its lines (O), then what only the
+# system's list has (S), with a "?" for the program. P: every running program with its path.
+{
+  ps -axo pid=,comm= 2>/dev/null | sed 's/^ */P /'
+  lsof -nP -iTCP -sTCP:LISTEN,ESTABLISHED,SYN_SENT 2>/dev/null | sed 's/^/O /'
+  printf '%s\n' "$LIST" | sed 's/^/S /'
+} | awk -v full="$FULL" '
+  # "address:port", or "address.port" on a Mac
+  function cut_port(s) {
+    sub(/^\[/, "", s)
+    if (!match(s, /[:.][0-9*]+$/)) { addr = s; port = ""; return }
+    addr = substr(s, 1, RSTART - 1); port = substr(s, RSTART + 1); sub(/\]$/, "", addr)
+  }
+  function row(l, r, state, pid, name, path,    la, lp, key) {
+    cut_port(l); la = addr; lp = port
+    # A door only for this computer must not hide the same port open to others.
+    key = (la ~ /^(127\.|::1$|::ffff:127\.)/ ? "own " : "open ") lp
+    if (r != "") {
+      cut_port(r); key = tolower(addr)
+      sub(/^::ffff:/, "", key); sub(/%.*/, "", key); sub(/^fe80:.*/, "fe80", key) # lsof and netstat write these in two ways
+      key = lp " " key " " port
+    }
+    if (name == "?" && key in seen) return
+    seen[key] = 1
+    if (r == "") print "LISTEN\tTCP\t" la "\t" lp "\t" pid "\t" name "\t" path
+    else print "CONN\tTCP\t" la "\t" lp "\t" addr "\t" port "\t" state "\t" pid "\t" name "\t" path
+  }
+  { gsub(/\t/, " ") }
+  $1 == "P" { pid = $2; sub(/^P [0-9]+ +/, ""); paths[pid] = $0; next }
+  $1 == "O" && $11 == "(LISTEN)" { row($10, "", "", $3, $2, paths[$3]) }
+  $1 == "O" && $11 ~ /^\((ESTABLISHED|SYN_SENT)\)$/ { split($10, end, "->"); row(end[1], end[2], substr($11, 2, length($11) - 2), $3, $2, paths[$3]) }
+  $1 == "S" && /LISTEN/   { lines++; row($5, "", "", "", "?", "") }
+  $1 == "S" && /ESTAB/    { lines++; row($5, $6, "ESTABLISHED", "", "?", "") }
+  $1 == "S" && /SYN.SENT/ { row($5, $6, "SYN_SENT", "", "?", "") }
+  END { print "INFO\tconnections\t" (full && lines ? "all" : "part") }' >> "$OUT"
 
 echo '  [2/5] Remote logins and sharing'
 who 2>/dev/null | while read -r line; do emit SESSION "$line" >> "$OUT"; done
@@ -87,11 +87,8 @@ if [ "$OS" = "Darwin" ]; then
 fi
 
 echo '  [3/5] Remote-control programs'
-ps -axo pid=,comm= 2>/dev/null | while read -r pid comm; do
-  low=$(printf '%s' "$comm" | tr 'A-Z' 'a-z')
-  if printf '%s' "$low" | grep -Eq "$TOOLS" || printf '%s' "$low" | grep -Eq '^(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/)'; then
-    emit PROC "$(basename "$comm")" "$pid" "$comm" >> "$OUT"
-  fi
+ps -axo pid=,comm= 2>/dev/null | grep -Ei "^ *[0-9]+ +(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/)|$TOOLS" | while read -r pid comm; do
+  emit PROC "$(basename -- "$comm")" "$pid" "$comm" >> "$OUT"
 done
 
 echo '  [4/5] Things that start automatically'

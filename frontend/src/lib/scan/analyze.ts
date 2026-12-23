@@ -23,6 +23,8 @@ export type Socket = {
   remoteAddr?: string;
   remotePort?: number;
   state?: string;
+  /** The state is a word we do not know, for example from a Windows in another language. */
+  unsure?: boolean;
   pid?: string;
   process?: string;
   path?: string;
@@ -46,7 +48,21 @@ export type ScanResult = {
   publicRemotes: string[];
   findings: Finding[];
   verdict: Verdict;
+  gaps: Gap[];
 };
+
+/** What a report does not show. With a gap, "nothing found" never means "all clear" (see verdict.ts). */
+export type Gap =
+  | "unreadable" // there is text, but no connection or open port in it
+  | "no-listen" // no open ports: made without -a, or only a part was pasted
+  | "no-conns" // no live connections
+  | "cut" // our scanner's first or last lines are missing
+  | "part-list" // our scanner did not get the whole list of connections from the system
+  | "lines" // some lines look like connections but could not be read
+  | "port-names" // an open port has a name we do not know instead of a number
+  | "own-only" // lsof without sudo, or our old scanner: connections of the system and of other users are missing
+  | "some-names" // our scanner could not name every program: does not change the verdict, only its text
+  | "no-programs"; // no program names: does not change the verdict, only its text
 
 // Ports a remote-control tool or remote-access trojan typically listens on.
 const LISTEN_PORTS: Record<number, { name: string; severity: Severity; note: string }> = {
@@ -76,6 +92,17 @@ const LISTEN_PORTS: Record<number, { name: string; severity: Severity; note: str
   5552: { name: "a known trojan port", severity: "high", note: "Port 5552 is used by the njRAT trojan." },
   4782: { name: "a known trojan port", severity: "high", note: "Port 4782 is used by the Quasar trojan." },
   2404: { name: "a known trojan port", severity: "high", note: "Port 2404 is used by the Remcos trojan." },
+};
+
+for (let port = 5903; port <= 5909; port++) LISTEN_PORTS[port] = LISTEN_PORTS[5900];
+
+const LOGIN_NAMES = ["Remote Desktop (RDP)", "VNC screen sharing", "SSH remote login", "Telnet"];
+
+// Without -n, netstat, ss and lsof show the names from /etc/services. These are the ones the rules need.
+const PORT_NAMES: Record<string, number> = {
+  ssh: 22, telnet: 23, "ms-wbt-server": 3389, rfb: 5900, vnc: 5900, "vnc-server": 5900, wsman: 5985, wsmans: 5986,
+  "radmin-port": 4899, krb524: 4444, "nv-video": 4444, ircd: 6667, "ircs-u": 6697,
+  http: 80, https: 443, domain: 53, sunrpc: 111, epmap: 135, "netbios-ssn": 139, "microsoft-ds": 445, ipp: 631,
 };
 
 // Remote ports that mean "talking to a backdoor controller or IRC botnet".
@@ -111,19 +138,20 @@ const RELAY_PORTS: Record<number, string> = {
 
 type ToolInfo = { name: string; severity: Severity; kind: "remote" | "rat" | "tunnel" | "shell" };
 const TOOLS: Array<[RegExp, ToolInfo]> = [
-  [/teamviewer/i, { name: "TeamViewer", severity: "medium", kind: "remote" }],
+  // lsof shows only the first 9 letters of a program name.
+  [/teamviewe/i, { name: "TeamViewer", severity: "medium", kind: "remote" }],
   [/anydesk/i, { name: "AnyDesk", severity: "medium", kind: "remote" }],
   [/rustdesk/i, { name: "RustDesk", severity: "medium", kind: "remote" }],
-  [/screenconnect|connectwise/i, { name: "ConnectWise ScreenConnect", severity: "medium", kind: "remote" }],
+  [/screencon|connectwi/i, { name: "ConnectWise ScreenConnect", severity: "medium", kind: "remote" }],
   [/splashtop/i, { name: "Splashtop", severity: "medium", kind: "remote" }],
-  [/logmein|gotoassist|goto ?resolve/i, { name: "LogMeIn / GoTo", severity: "medium", kind: "remote" }],
+  [/logmein|gotoassis|goto ?resolve/i, { name: "LogMeIn / GoTo", severity: "medium", kind: "remote" }],
   [/ammyy/i, { name: "Ammyy Admin", severity: "high", kind: "remote" }],
   [/winvnc|tvnserver|vncserver|x11vnc|ultravnc|tightvnc|realvnc|\bvnc/i, { name: "VNC", severity: "high", kind: "remote" }],
   [/netsupport|client32\.exe/i, { name: "NetSupport", severity: "high", kind: "remote" }],
   [/rutserv|rfusclient|remote utilities/i, { name: "Remote Utilities", severity: "high", kind: "remote" }],
   [/atera/i, { name: "Atera", severity: "medium", kind: "remote" }],
   [/meshagent|mesh agent/i, { name: "MeshCentral agent", severity: "high", kind: "remote" }],
-  [/simplehelp/i, { name: "SimpleHelp", severity: "medium", kind: "remote" }],
+  [/simplehel/i, { name: "SimpleHelp", severity: "medium", kind: "remote" }],
   [/supremo/i, { name: "Supremo", severity: "medium", kind: "remote" }],
   [/remotepc/i, { name: "RemotePC", severity: "medium", kind: "remote" }],
   [/zoho ?assist/i, { name: "Zoho Assist", severity: "medium", kind: "remote" }],
@@ -131,17 +159,18 @@ const TOOLS: Array<[RegExp, ToolInfo]> = [
   [/radmin/i, { name: "Radmin", severity: "high", kind: "remote" }],
   [/action1/i, { name: "Action1", severity: "medium", kind: "remote" }],
   [/kaseya|tacticalrmm|ninjarmm|pulseway|syncro|itarian/i, { name: "IT management agent", severity: "low", kind: "remote" }],
-  [/remoting_host|chrome remote desktop|chrome-remote-desktop/i, { name: "Chrome Remote Desktop", severity: "medium", kind: "remote" }],
-  [/beyondtrust|bomgar/i, { name: "BeyondTrust", severity: "low", kind: "remote" }],
+  [/remoting_|chrome remote desktop|chrome-remote-desktop/i, { name: "Chrome Remote Desktop", severity: "medium", kind: "remote" }],
+  [/beyondtru|bomgar/i, { name: "BeyondTrust", severity: "low", kind: "remote" }],
   [/nomachine|nxserver/i, { name: "NoMachine", severity: "medium", kind: "remote" }],
   [/ultraviewer|ultraviewer_service/i, { name: "UltraViewer", severity: "high", kind: "remote" }],
   [/hoptodesk/i, { name: "HopToDesk", severity: "medium", kind: "remote" }],
   [/aeroadmin/i, { name: "AeroAdmin", severity: "high", kind: "remote" }],
-  [/todesk/i, { name: "ToDesk", severity: "medium", kind: "remote" }],
+  [/\btodesk/i, { name: "ToDesk", severity: "medium", kind: "remote" }], // not Autodesk
   [/iperius/i, { name: "Iperius Remote", severity: "medium", kind: "remote" }],
   [/getscreen/i, { name: "Getscreen.me", severity: "medium", kind: "remote" }],
   [/quickassist/i, { name: "Microsoft Quick Assist", severity: "medium", kind: "remote" }],
-  [/quasar|asyncrat|njrat|remcos|darkcomet|nanocore|dcrat|xworm|warzone|netwire|meterpreter|sliver|havoc/i, { name: "a known remote-access trojan", severity: "high", kind: "rat" }],
+  [/quasar|asyncrat|njrat|remcos|darkcomet|nanocore|dcrat|xworm|warzone|netwire|meterpret|sliver|havoc/i, { name: "a known remote-access trojan", severity: "high", kind: "rat" }],
+  [/^cloudflar$/, { name: "a network tunnel", severity: "high", kind: "tunnel" }],
   [/ngrok|cloudflared|chisel|frpc|frps/i, { name: "a network tunnel", severity: "high", kind: "tunnel" }],
   [/\b(nc|ncat|netcat|socat|plink)(\.exe)?$/i, { name: "a raw network shell tool", severity: "high", kind: "shell" }],
 ];
@@ -160,8 +189,12 @@ export function isPrivate(addr?: string): boolean {
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(a)) return true;
   if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a)) return true; // carrier-grade NAT
   if (/^f[cd][0-9a-f]{2}:/i.test(a) || /^fe80:/i.test(a)) return true;
+  if (/\.(local|lan|home|internal|localdomain|fritz\.box|home\.arpa)$/i.test(a)) return true; // names, without -n
   return false;
 }
+
+/** A name without a dot, like OLGA-LAPTOP. Windows also shortens names from the internet to this, so it can be anywhere. */
+const isBareName = (addr: string) => !/[.:]/.test(addr);
 
 function isLoopback(addr?: string): boolean {
   if (!addr) return false;
@@ -169,12 +202,40 @@ function isLoopback(addr?: string): boolean {
   return /^127\./.test(a) || a === "::1" || a === "localhost";
 }
 
-function splitHostPort(s: string): [string, number] {
-  let t = s.trim().replace(/^\[/, "");
-  const m = t.match(/^(.*?)\]?[:.](\d+|\*)$/);
+/** Address and port. A name instead of a number that we do not know gives port 0 and the name. */
+function splitHostPort(s: string): [string, number, string?] {
+  const t = s.trim().replace(/^\[/, "");
+  const m = t.match(/^(.*?)\]?[:.](\*|[\w-]+)$/);
   if (!m) return [t, 0];
-  t = m[1].replace(/\]$/, "");
-  return [t, m[2] === "*" ? 0 : Number(m[2])];
+  if (m[2] === "*") return [m[1], 0];
+  if (/^\d+$/.test(m[2])) return [m[1], Number(m[2])];
+  const port = PORT_NAMES[m[2].toLowerCase()];
+  return port ? [m[1], port] : [m[1], 0, m[2]];
+}
+
+const ENDED =
+  /^(TIME_WAIT|CLOSE_WAIT|CLOSED?|CLOSING|FIN_WAIT_?[12]?|LAST_ACK|SYN_REC\w*|SYN_RCVD|UNCONN|BOUND|DELETE_TCB|IDLE|WARTEND|SCHLIESSEN\w*|FIN_WARTEN\w*|LETZT\w*)$/;
+const stateWord = (s: string) => s.toUpperCase().replace(/-/g, "_").replace(/[()]/g, "");
+
+/**
+ * What a line of netstat or ss is. The state word can be in the language of the computer, so an open port is known
+ * by its empty other side (0.0.0.0:0, [::]:0 or *:*). A word we do not know counts as live and is marked unsure.
+ */
+function roleOf(state: string, remote: string, pid?: string): { kind: "listen" | "conn"; unsure?: boolean } | null {
+  const word = stateWord(state);
+  if (ENDED.test(word)) return null;
+  if (/^(LISTEN|LISTENING|ABHÖREN)$/.test(word) || /[:.][0*]$/.test(remote)) return { kind: "listen" };
+  if (/^(ESTAB|ESTABLISHED|HERGESTELLT|VERBUNDEN|SYN_SENT)$/.test(word)) return { kind: "conn" };
+  // Windows gives connections that have ended to process 0.
+  return pid === "0" ? null : { kind: "conn", unsure: true };
+}
+
+/** A line that shows an address with a port, or starts like a connection, and is not UDP or an ended connection. */
+function looksLikeSocket(line: string): boolean {
+  // A table made by PowerShell has the ports in their own columns.
+  if (/\d\.\d{1,3}\s+\d{1,5}\s+\S{1,60}\s+\d{1,5}\s/.test(line)) return true;
+  if (/\budp|^(raw|icmp?6?|unconn)/i.test(line) || line.split(/\s+/).some((word) => ENDED.test(stateWord(word)))) return false;
+  return /^(tcp|listen|conn|estab)/i.test(line) || /(\d{1,3}(\.\d{1,3}){3}|\]|::[0-9a-f:]{0,40}|\*)[:.](\d{1,5}|\*)(\s|->|$)/i.test(line);
 }
 
 // ---------------------------------------------------------------- parsing
@@ -192,31 +253,51 @@ type Extra = {
   avRealtime?: boolean;
   avExclusions: string[];
   sharing: string[];
+  rdpPort?: number;
+  complete?: boolean;
+  elevated?: boolean;
+  allConnections?: boolean;
 };
+
+/** What parsing noticed about the text itself. */
+type Notes = { unread: number; portNames: Set<string>; users: Set<string> };
 
 function emptyExtra(): Extra {
   return { sessions: [], services: [], procs: [], autoruns: [], tasks: [], admins: [], avExclusions: [], sharing: [] };
 }
 
-function parsePacketCheck(text: string, sockets: Socket[], extra: Extra): string | undefined {
+/** Our scanner writes "?" when only an administrator can see the name. */
+const programName = (name?: string) => (name === "?" ? undefined : name);
+
+function parsePacketCheck(text: string, sockets: Socket[], extra: Extra, notes: Notes): string | undefined {
   let os: string | undefined;
   for (const raw of text.split(/\r?\n/)) {
-    const f = raw.split("\t");
+    if (/\S\s+(LISTEN|CONN)\s+TCP\s/.test(raw)) notes.unread++; // two lines became one
+    // Mail and chat programs turn the tabs into spaces.
+    const f = raw.includes("\t") ? raw.split("\t") : raw.trim().split(/\s+/);
+    const rest = (n: number) => f.slice(n).join(" ");
+    const isPort = (n: number) => /^\d+$/.test(f[n] ?? "");
     switch (f[0]) {
       case "INFO":
-        if (f[1] === "os") os = f[2];
+        if (f[1] === "os") os = rest(2);
+        if (f[1] === "seconds") extra.complete = true;
+        if (f[1] === "connections") extra.allConnections = f[2] === "all";
+        if (f[1] === "elevated") extra.elevated = f[2] === "1";
         break;
       case "LISTEN":
-        sockets.push({ kind: "listen", localAddr: f[2], localPort: Number(f[3]), pid: f[4], process: f[5], path: f[6] });
+        if (!isPort(3)) { notes.unread++; break; }
+        sockets.push({ kind: "listen", localAddr: f[2], localPort: Number(f[3]), pid: f[4], process: programName(f[5]), path: rest(6) });
         break;
       case "CONN":
+        if (!isPort(3) || !isPort(5)) { notes.unread++; break; }
         sockets.push({
           kind: "conn", localAddr: f[2], localPort: Number(f[3]), remoteAddr: f[4], remotePort: Number(f[5]),
-          state: f[6], pid: f[7], process: f[8], path: f[9],
+          state: f[6], pid: f[7], process: programName(f[8]), path: rest(9),
         });
         break;
       case "RDP":
         if (f[1] === "enabled") extra.rdpEnabled = f[2] === "1";
+        if (f[1] === "port") extra.rdpPort = Number(f[2]) || undefined;
         if (f[1] === "nla") extra.rdpNla = f[2] === "1";
         break;
       case "ASSIST":
@@ -229,33 +310,41 @@ function parsePacketCheck(text: string, sockets: Socket[], extra: Extra): string
         extra.sharing.push(f.slice(1).join(" "));
         break;
       case "SERVICE":
-        extra.services.push({ name: f[1], state: f[2], start: f[3], path: f[4] ?? "" });
+        extra.services.push({ name: f[1], state: f[2], start: f[3], path: rest(4) });
         break;
       case "PROC":
-        extra.procs.push({ name: f[1], pid: f[2], path: f[3] ?? "" });
+        extra.procs.push({ name: f[1], pid: f[2], path: rest(3) });
         break;
       case "AUTORUN":
-        extra.autoruns.push({ where: f[1], name: f[2], command: f[3] ?? "" });
+        extra.autoruns.push({ where: f[1], name: f[2], command: rest(3) });
         break;
       case "TASK":
-        extra.tasks.push({ name: f[1], command: f[2] ?? "" });
+        extra.tasks.push({ name: f[1], command: rest(2) });
         break;
       case "ADMIN":
         extra.admins.push(f[1]);
         break;
       case "AV":
         if (f[1] === "defender_realtime") extra.avRealtime = f[2] === "1";
-        if (f[1] === "exclusion") extra.avExclusions.push(f[2]);
+        if (f[1] === "exclusion") extra.avExclusions.push(rest(2));
         break;
+      case "SSHKEYS":
+        break;
+      default:
+        if (raw.trim() && !raw.startsWith("#")) notes.unread++;
     }
   }
   return os;
 }
 
-function parseRaw(text: string, sockets: Socket[]): SourceFormat {
+function parseRaw(text: string, sockets: Socket[], notes: Notes): SourceFormat {
   const lines = text.split(/\r?\n/);
   let format: SourceFormat = "unknown";
   let lastWin: Socket | null = null;
+  const push = (socket: Socket, portName?: string) => {
+    sockets.push(socket);
+    if (socket.kind === "listen" && portName && !isLoopback(socket.localAddr)) notes.portNames.add(portName);
+  };
 
   for (const raw of lines) {
     const line = raw.trim();
@@ -271,16 +360,18 @@ function parseRaw(text: string, sockets: Socket[]): SourceFormat {
     const f = line.split(/\s+/);
 
     // Windows: TCP 0.0.0.0:3389 0.0.0.0:0 LISTENING 1234
-    if (/^TCP$/i.test(f[0]) && f.length >= 4 && /[:\]]\d+$/.test(f[1]) && !/^\d+$/.test(f[1])) {
+    if (/^TCP$/i.test(f[0]) && f.length >= 4 && /:[\w-]+$/.test(f[1]) && /:(\*|[\w-]+)$/.test(f[2])) {
       format = "windows-netstat";
-      const [la, lp] = splitHostPort(f[1]);
+      const [la, lp, name] = splitHostPort(f[1]);
       const [ra, rp] = splitHostPort(f[2]);
-      const state = (f[3] || "").toUpperCase();
+      const state = f[3].toUpperCase();
+      const pid = f.slice(3).find((word) => /^\d+$/.test(word));
+      const role = roleOf(state, f[2], pid);
       const s: Socket =
-        state === "LISTENING"
-          ? { kind: "listen", localAddr: la, localPort: lp, pid: f[4] }
-          : { kind: "conn", localAddr: la, localPort: lp, remoteAddr: ra, remotePort: rp, state, pid: f[4] };
-      if (state === "LISTENING" || state === "ESTABLISHED" || state === "SYN_SENT") sockets.push(s);
+        role?.kind === "listen"
+          ? { kind: "listen", localAddr: la, localPort: lp, pid }
+          : { kind: "conn", localAddr: la, localPort: lp, remoteAddr: ra, remotePort: rp, state, unsure: role?.unsure, pid };
+      if (role) push(s, name);
       lastWin = s;
       continue;
     }
@@ -292,15 +383,16 @@ function parseRaw(text: string, sockets: Socket[]): SourceFormat {
       const name = f[8] ?? "";
       const stateM = line.match(/\((\w+)\)\s*$/);
       const state = stateM ? stateM[1] : "";
+      notes.users.add(f[2]);
       if (state === "LISTEN") {
-        const [la, lp] = splitHostPort(name);
-        sockets.push({ kind: "listen", localAddr: la, localPort: lp, pid: f[1], process: f[0] });
+        const [la, lp, portName] = splitHostPort(name);
+        push({ kind: "listen", localAddr: la, localPort: lp, pid: f[1], process: f[0] }, portName);
       } else if (name.includes("->") && (state === "ESTABLISHED" || state === "SYN_SENT")) {
         const [l, r] = name.split("->");
         const [la, lp] = splitHostPort(l);
         const [ra, rp] = splitHostPort(r);
         sockets.push({ kind: "conn", localAddr: la, localPort: lp, remoteAddr: ra, remotePort: rp, state, pid: f[1], process: f[0] });
-      }
+      } else if (looksLikeSocket(line)) notes.unread++;
       continue;
     }
 
@@ -308,13 +400,13 @@ function parseRaw(text: string, sockets: Socket[]): SourceFormat {
     if (/^(tcp|udp)?$/i.test(f[0]) || /^(LISTEN|ESTAB|SYN-SENT)$/.test(f[0])) {
       const off = /^(LISTEN|ESTAB|SYN-SENT|UNCONN|TIME-WAIT|CLOSE-WAIT)$/.test(f[0]) ? 0 : 1;
       const state = f[off];
-      if (/^(LISTEN|ESTAB|SYN-SENT)$/.test(state) && f.length >= off + 5) {
+      if (/^(LISTEN|ESTAB|SYN-SENT)$/.test(state) && f.length >= off + 5 && f[off + 3].includes(":") && f[off + 4].includes(":")) {
         if (off === 1 && !/^tcp$/i.test(f[0])) continue;
         format = "ss";
-        const [la, lp] = splitHostPort(f[off + 3]);
+        const [la, lp, name] = splitHostPort(f[off + 3]);
         const [ra, rp] = splitHostPort(f[off + 4]);
         const u = line.match(/users:\(\("([^"]+)",pid=(\d+)/);
-        if (state === "LISTEN") sockets.push({ kind: "listen", localAddr: la, localPort: lp, process: u?.[1], pid: u?.[2] });
+        if (state === "LISTEN") push({ kind: "listen", localAddr: la, localPort: lp, process: u?.[1], pid: u?.[2] }, name);
         else sockets.push({ kind: "conn", localAddr: la, localPort: lp, remoteAddr: ra, remotePort: rp, state, process: u?.[1], pid: u?.[2] });
         continue;
       }
@@ -324,15 +416,18 @@ function parseRaw(text: string, sockets: Socket[]): SourceFormat {
     // macOS netstat -an:    tcp4 0 0 *.5900 *.* LISTEN
     if (/^tcp[46]{0,2}$/i.test(f[0]) && f.length >= 6) {
       const state = f[5].toUpperCase();
-      if (state !== "LISTEN" && state !== "ESTABLISHED" && state !== "SYN_SENT") continue;
-      const mac = /\.\d+$|\.\*$/.test(f[3]) && !/:\d+$/.test(f[3]);
+      const role = roleOf(state, f[4]);
+      if (!role) continue;
+      const mac = /\.([\w-]+|\*)$/.test(f[3]) && !/:[\w-]+$/.test(f[3]);
       format = mac ? "macos-netstat" : "linux-netstat";
-      const [la, lp] = splitHostPort(f[3]);
+      const [la, lp, name] = splitHostPort(f[3]);
       const [ra, rp] = splitHostPort(f[4]);
       const pp = (f[6] ?? "").match(/^(\d+)\/(.+)$/);
-      if (state === "LISTEN") sockets.push({ kind: "listen", localAddr: la, localPort: lp, pid: pp?.[1], process: pp?.[2] });
-      else sockets.push({ kind: "conn", localAddr: la, localPort: lp, remoteAddr: ra, remotePort: rp, state, pid: pp?.[1], process: pp?.[2] });
+      if (role.kind === "listen") push({ kind: "listen", localAddr: la, localPort: lp, pid: pp?.[1], process: pp?.[2] }, name);
+      else sockets.push({ kind: "conn", localAddr: la, localPort: lp, remoteAddr: ra, remotePort: rp, state, unsure: role.unsure, pid: pp?.[1], process: pp?.[2] });
+      continue;
     }
+    if (looksLikeSocket(line)) notes.unread++;
   }
   return format;
 }
@@ -356,17 +451,20 @@ const RANK: Record<Severity, number> = { high: 0, medium: 1, low: 2, info: 3 };
 
 export function analyze(input: string): ScanResult {
   // Windows PowerShell 5.1 saves UTF-8 with a byte-order mark.
-  const text = input.replace(/^\uFEFF/, "");
+  // A file written with ">" in PowerShell is UTF-16: read as UTF-8, every second character is a zero.
+  const text = input.replace(/\0/g, "").replace(/^[\uFEFF\uFFFD]+/, "");
   const sockets: Socket[] = [];
   const extra = emptyExtra();
   let format: SourceFormat;
   let os: string | undefined;
 
-  if (/^#PACKETCHECK v\d/m.test(text)) {
+  const notes: Notes = { unread: 0, portNames: new Set(), users: new Set() };
+  // Also without its first line, when only a part was copied.
+  if (/^#PACKETCHECK v\d|^(LISTEN|CONN)\s+TCP\s/m.test(text)) {
     format = "packetcheck";
-    os = parsePacketCheck(text, sockets, extra);
+    os = parsePacketCheck(text, sockets, extra, notes);
   } else {
-    format = parseRaw(text, sockets);
+    format = parseRaw(text, sockets, notes);
   }
 
   const findings = new Map<string, Finding>();
@@ -374,7 +472,8 @@ export function analyze(input: string): ScanResult {
     const existing = findings.get(f.id);
     if (existing) {
       if (!existing.evidence.includes(evidence) && existing.evidence.length < 6) existing.evidence.push(evidence);
-      if (RANK[f.severity] < RANK[existing.severity]) existing.severity = f.severity;
+      // The worse one explains the finding: "on the internet" must not stay hidden behind "on your network".
+      if (RANK[f.severity] < RANK[existing.severity]) Object.assign(existing, f);
       return;
     }
     findings.set(f.id, { ...f, evidence: [evidence] });
@@ -384,20 +483,68 @@ export function analyze(input: string): ScanResult {
   const conns = sockets.filter((s) => s.kind === "conn");
   const listenPorts = new Set(listening.filter((s) => !isLoopback(s.localAddr)).map((s) => s.localPort));
 
-  // 1. Someone connected in right now over a remote-login port.
+  const portInfo = (port: number) => (extra.rdpPort && port === extra.rdpPort ? LISTEN_PORTS[3389] : LISTEN_PORTS[port]);
+
+  // 1. Someone connected in right now over a remote-login port. Only the port on this side counts: port 3389 or 22 on
+  // the other side is this computer connecting out.
   for (const c of conns) {
-    if (!c.remoteAddr || isLoopback(c.remoteAddr)) continue;
-    const inboundPort = LISTEN_PORTS[c.localPort];
-    if (inboundPort && listenPorts.has(c.localPort) && ["Remote Desktop (RDP)", "VNC screen sharing", "SSH remote login", "Telnet"].includes(inboundPort.name)) {
-      const outside = !isPrivate(c.remoteAddr);
+    if (!c.remoteAddr || isLoopback(c.remoteAddr) || isLoopback(c.localAddr)) continue;
+    const inboundPort = portInfo(c.localPort);
+    const outside = !isPrivate(c.remoteAddr) && !isBareName(c.remoteAddr);
+    const isName = !/^[\d.]+$|:/.test(c.remoteAddr);
+    const who = isName ? "Another computer" : outside ? "An address on the internet" : "Another device on your local network";
+    const seenOpen = listenPorts.has(c.localPort);
+    if (!inboundPort) {
+      if (!seenOpen || isPrivate(c.remoteAddr) || /^SYN/i.test(c.state ?? "")) continue;
+      add(
+        {
+          id: `visitor-${c.localPort}`,
+          severity: "medium",
+          title: `Another computer is connected to port ${c.localPort} of this one`,
+          detail: `${who} (${c.remoteAddr}) is connected to a port that is open on this computer. That is normal for games, file sharing or a server of your own. But someone who controls this computer can use an open port in the same way.`,
+          action: c.process
+            ? `If you do not know the program ${c.process}, disconnect from the internet and run a full antivirus scan.`
+            : `${format === "packetcheck" ? "The report could not name the program." : "Our free scanner shows the name of the program when it can."} If you do not know what this is, disconnect from the internet and run a full antivirus scan.`,
+        },
+        fmtSocket(c),
+      );
+      continue;
+    }
+    const login = LOGIN_NAMES.includes(inboundPort.name);
+    if (!login && seenOpen) continue; // rule 2 has it
+    if (!seenOpen || c.unsure) {
+      // No line says that this port is open (netstat -n, ss -tn, a part of a report), or the state is not clear.
+      // Outgoing connections use high port numbers, so this is very likely someone coming in, but it is not proven.
+      const outgoing = /^SYN[_-]?SENT$/i.test(c.state ?? "") || (c.remotePort! > 0 && c.remotePort! < 1024);
+      if (outgoing && !login) continue;
+      add(
+        {
+          id: `inbound-${c.localPort}`,
+          severity: outside && login && !outgoing ? "high" : "medium",
+          title: `A connection uses this computer's port for ${inboundPort.name}`,
+          detail: [
+            `${who} (${c.remoteAddr}) is connected to port ${c.localPort} of this computer.`,
+            outgoing
+              ? "It could also be this computer connecting out: the report does not show the direction."
+              : login
+                ? "That is what it looks like when someone is signed in from there, or is trying to sign in."
+                : "That is what it looks like when someone uses it from there.",
+            seenOpen ? "" : "The report has no line that shows this port as open, so we do not know which program answers.",
+            c.unsure ? "We do not know the word for its state, so the connection may already have ended." : "",
+          ].filter(Boolean).join(" "),
+          action: outside
+            ? "If this is not you or someone you trust, unplug from the internet or turn off Wi-Fi now, then change your passwords from a different device. Then run a full scan."
+            : "Make sure you know which device that is. If not, disconnect and run a full scan.",
+        },
+        fmtSocket(c),
+      );
+    } else {
       add(
         {
           id: `inbound-${c.localPort}`,
           severity: outside ? "high" : "medium",
           title: `Someone is connected to this computer over ${inboundPort.name}`,
-          detail: outside
-            ? `An address on the internet (${c.remoteAddr}) is logged in to this computer right now.`
-            : `Another device on your local network (${c.remoteAddr}) is logged in to this computer right now.`,
+          detail: `${who} (${c.remoteAddr}) is logged in to this computer right now.`,
           action: outside
             ? "Unplug from the internet or turn off Wi-Fi now, then change your passwords from a different device."
             : "Make sure you know which device that is. If not, disconnect and turn the service off.",
@@ -410,7 +557,7 @@ export function analyze(input: string): ScanResult {
   // 2. Open listening ports that belong to remote-access tools or backdoors.
   for (const s of listening) {
     if (isLoopback(s.localAddr)) continue;
-    const known = LISTEN_PORTS[s.localPort];
+    const known = portInfo(s.localPort);
     if (!known) continue;
     add(
       {
@@ -430,7 +577,7 @@ export function analyze(input: string): ScanResult {
   // 3. Outbound connections to backdoor ports, remote-control relays and odd programs.
   const publicRemotes = new Set<string>();
   for (const c of conns) {
-    if (!c.remoteAddr || isPrivate(c.remoteAddr)) continue;
+    if (!c.remoteAddr || isPrivate(c.remoteAddr) || isLoopback(c.localAddr)) continue;
     publicRemotes.add(c.remoteAddr);
     const bad = c.remotePort ? BAD_REMOTE_PORTS[c.remotePort] : undefined;
     if (bad) {
@@ -577,7 +724,8 @@ export function analyze(input: string): ScanResult {
     );
   }
   for (const s of extra.sessions) {
-    if (/rdp-tcp#\d+/i.test(s) && /active/i.test(s)) {
+    // The number is there only while someone is connected. The state after it is in the language of Windows.
+    if (/rdp-tcp#\d+/i.test(s) && !/\b(disc|down|idle|listen)\b/i.test(s)) {
       add(
         {
           id: "rdp-session",
@@ -589,14 +737,15 @@ export function analyze(input: string): ScanResult {
         s,
       );
     }
-    const from = s.match(/\(([0-9a-fA-F.:]+)\)\s*$/);
-    if (from && !isLoopback(from[1])) {
+    // An address or a computer name. ":0" is this computer's own screen; tmux and screen add names of their own.
+    const from = s.match(/\(((?:::)?[\w][\w.:%-]*)(?: via mosh[^()]*)?\)\s*$/);
+    if (from && !isLoopback(from[1]) && !/^(unix|tty|login|console)/i.test(from[1])) {
       add(
         {
           id: "unix-session",
-          severity: isPrivate(from[1]) ? "medium" : "high",
+          severity: isPrivate(from[1]) || isBareName(from[1]) ? "medium" : "high",
           title: "Someone is logged in from another address",
-          detail: `A login session comes from ${from[1]}.`,
+          detail: `A login session comes from ${from[1]}.${isBareName(from[1]) ? " The name alone does not show where that computer is." : ""}`,
           action: "If you do not recognise it, turn off Remote Login and change your password.",
         },
         s,
@@ -687,11 +836,29 @@ export function analyze(input: string): ScanResult {
     );
   }
 
+  const gaps: Gap[] = [];
+  if (format === "packetcheck" || sockets.length > 0) {
+    if (listening.length === 0) gaps.push("no-listen");
+    if (conns.length === 0) gaps.push("no-conns");
+    if (format === "packetcheck" && (!extra.complete || extra.elevated === undefined)) gaps.push("cut");
+    if (extra.allConnections === false) gaps.push("part-list");
+    if (notes.unread > 0) gaps.push("lines");
+    if (notes.portNames.size > 0) gaps.push("port-names");
+    const ownLsof = format === "lsof" && notes.users.size === 1 && !notes.users.has("root");
+    const system = `${text.match(/^#PACKETCHECK v\d+ os=(\w+)/m)?.[1] ?? ""} ${os ?? ""}`;
+    // On a Mac and on Linux, older versions of our scanner had only what lsof shows.
+    if (ownLsof || (extra.elevated === false && extra.allConnections === undefined && system.trim() && !/windows|microsoft/i.test(system))) gaps.push("own-only");
+  } else if (text.trim()) gaps.push("unreadable");
+  const readsAll = gaps.length === 0;
+  if (format === "packetcheck") {
+    if (sockets.some((s) => !s.process)) gaps.push("some-names");
+  } else if (sockets.length > 0 && !sockets.some((s) => s.process)) gaps.push("no-programs");
+
   const list = [...findings.values()].sort((a, b) => RANK[a.severity] - RANK[b.severity]);
   let verdict: Verdict = "clear";
   if (sockets.length === 0 && format !== "packetcheck") verdict = "empty";
   else if (list.some((f) => f.severity === "high")) verdict = "alert";
-  else if (list.some((f) => f.severity === "medium")) verdict = "review";
+  else if (list.some((f) => f.severity === "medium") || !readsAll) verdict = "review";
 
   return {
     format,
@@ -702,6 +869,7 @@ export function analyze(input: string): ScanResult {
     publicRemotes: [...publicRemotes],
     findings: list,
     verdict,
+    gaps,
   };
 }
 
