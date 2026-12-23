@@ -1,5 +1,5 @@
 import type { ScanResult } from "@/lib/scan/analyze";
-import { verdictText } from "@/lib/scan/verdict";
+import { counted, verdictText } from "@/lib/scan/verdict";
 
 const FORMAT_LABEL: Record<ScanResult["format"], string> = {
   packetcheck: "PacketCheck report",
@@ -25,12 +25,12 @@ export default function ScanResultView({ result, example = false }: { result: Sc
     <div className="pc-result" aria-live="polite">
       <div className={`pc-result__verdict pc-result__verdict--${example ? "empty" : result.verdict}`}>
         <strong>{v.title}</strong>
-        <p>{v.text}</p>
+        {v.text.split("\n").map((part) => <p key={part}>{part}</p>)}
         {result.verdict !== "empty" ? (
           <p className="ui-muted">
             Read as {FORMAT_LABEL[result.format]}
-            {result.os ? ` from ${result.os}` : ""} · {result.listening} open ports ·{" "}
-            {result.connections} live connections · {result.publicRemotes.length} internet addresses
+            {result.os ? ` from ${result.os}` : ""} · {counted(result.listening, "open port")} ·{" "}
+            {counted(result.connections, "live connection")} · {counted(result.publicRemotes.length, "internet address", "internet addresses")}
           </p>
         ) : null}
       </div>

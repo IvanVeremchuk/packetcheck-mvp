@@ -79,7 +79,7 @@ test("a list from the system that failed or was cut never looks complete", () =>
       const result = analyze(report(system, { lsof: LSOF, [command]: body }));
       assert.deepEqual([result.verdict, result.gaps.includes("part-list")], ["review", true], `${system}, ${command}: ${name}`);
       assert.doesNotMatch(verdictText(result).text, /sudo|password/);
-      assert.match(verdictText(result).text, /Ask someone you know and trust, not someone who called you, .*did not give its whole list of connections/);
+      assert.match(verdictText(result).text, /Ask someone you know and trust, not someone who called you, to check it\.\nWe found .*did not give its whole list of connections/);
     }
   }
 });

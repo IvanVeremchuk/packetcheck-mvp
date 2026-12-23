@@ -17,6 +17,9 @@ const OLD_SCANNER = "It comes from an older version of our scanner, which leaves
 /** Findings about another computer that is connected right now, on a port that is not for logging in. */
 const VISITOR = /^(visitor|on)-/;
 
+export const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** A line break in the text starts a new paragraph. */
 export function verdictText({ verdict, findings, gaps, format }: ScanResult): { title: string; text: string } {
   const old = format === "packetcheck" && gaps.includes("own-only");
   const missing = gaps.flatMap((gap) => (gap === "unreadable" || gap === "no-programs" || gap === "some-names" ? [] : gap === "own-only" && old ? OLD_SCANNER : GAP_TEXT[gap]));
@@ -59,7 +62,7 @@ export function verdictText({ verdict, findings, gaps, format }: ScanResult): { 
     };
   }
   if (verdict === "review") {
-    return { title: "We can't say all clear", text: `${full} We found no remote access in the lines we could read, but this report does not show everything. ${missing.join(" ")}` };
+    return { title: "We can't say all clear", text: `${full}${gaps.includes("part-list") ? "\n" : " "}We found no remote access in the lines we could read, but this report does not show everything. ${missing.join(" ")}` };
   }
   return {
     title: "No remote access spotted",

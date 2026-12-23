@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { analyze, condenseForAI, SAMPLE_WINDOWS_NETSTAT } from "./analyze.ts";
-import { verdictText } from "./verdict.ts";
+import { counted, verdictText } from "./verdict.ts";
 
 const OUTSIDE = "203.0.113.25";
 const win = (local, remote, state, pid = 1320) => `  TCP    ${local}    ${remote}    ${state}    ${pid}`;
@@ -86,7 +86,7 @@ test("when the direction is not clear, it says so and is not red", () => {
 test("ports of remote-control tools and trojans count without a line for the open port too", () => {
   for (const port of [5938, 7070, 4899, 5985, 4444]) {
     const result = read(WIN_OPEN, WIN_WEB, win(`192.168.1.20:${port}`, `${OUTSIDE}:51822`, "ESTABLISHED"));
-    assert.equal(finding(result, `inbound-${port}`)?.severity, "medium", String(port));
+    assert.equal(finding(result, `on-${port}`)?.severity, "medium", String(port));
     assert.deepEqual(read(WIN_OPEN, WIN_WEB, win(`192.168.1.20:${port}`, "142.250.80.46:443", "ESTABLISHED")).ids, [], "going out");
   }
 });
@@ -243,7 +243,9 @@ test("a Mac with its own Screen Sharing on: one yellow item without the word VNC
   };
   for (const [name, text] of Object.entries(reports)) {
     const result = read(text);
-    assert.deepEqual([result.verdict, result.findings.map((one) => one.title)], ["review", ["Screen Sharing is switched on"]], name);
+    const raw = name === "netstat";
+    assert.deepEqual([result.verdict, result.findings.map((one) => one.title)], ["review", [`Screen Sharing ${raw ? "seems to be on" : "is switched on"}`]], name);
+    assert.equal(/are both off there, another program uses this port/.test(result.findings[0].action), raw, name);
     assert.doesNotMatch(JSON.stringify(result.findings), /VNC/, name);
   }
   const login = read(scan(row("LISTEN", "TCP", "*", "22", "", "?", ""), row("SHARING", '"com.openssh.sshd" => enabled')));
@@ -251,6 +253,38 @@ test("a Mac with its own Screen Sharing on: one yellow item without the word VNC
   const stranger = read(reports.netstat, `tcp4 0 0 192.168.1.20.5900 ${OUTSIDE}.51822 ESTABLISHED`);
   assert.deepEqual([stranger.verdict, finding(stranger, "inbound-5900").title], ["alert", "Someone is connected to this computer over Screen Sharing"]);
   assert.equal(read("tcp 0 0 0.0.0.0:5900 0.0.0.0:* LISTEN", "tcp 0 0 192.168.1.20:50000 142.250.80.46:443 ESTABLISHED").verdict, "alert", "Linux");
+});
+
+test("a stranger on a backdoor port, in a report that does not show open ports", () => {
+  const result = read(win("192.168.1.20:4444", `${OUTSIDE}:51822`, "ESTABLISHED"));
+  assert.equal(result.verdict, "review");
+  assert.match(result.text, /^Another computer is connected to this one\./);
+  assert.match(finding(result, "on-4444").detail, /203\.0\.113\.25/);
+});
+
+test("a remote-control app is found by a connection inside the computer, which is not written out", () => {
+  const conn = (port) => read(scan(row("CONN", "TCP", "127.0.0.1", "52000", "127.0.0.1", port, "Established", "70", "AnyDesk.exe", "")));
+  assert.deepEqual(finding(conn("49672"), "tool-AnyDesk").evidence, ["AnyDesk.exe is running"]);
+  assert.match(finding(conn("3389"), "tool-AnyDesk").evidence[0], /127\.0\.0\.1:3389/);
+});
+
+test("the commands we name when we could not read a text give text that we can read", () => {
+  const { text } = read("hello");
+  const commands = {
+    "netstat -ano (Windows)": ["windows-netstat", win("0.0.0.0:3389", "0.0.0.0:0", "LISTENING")],
+    "netstat -an (Mac)": ["macos-netstat", "tcp4 0 0 *.22 *.* LISTEN"],
+    "ss -tunap (Linux)": ["ss", 'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))'],
+  };
+  for (const [command, [format, output]] of Object.entries(commands)) {
+    assert.ok(text.includes(command), command);
+    const result = read(output);
+    assert.deepEqual([result.format, result.listening], [format, 1], command);
+  }
+});
+
+test("one is not many", () => {
+  assert.deepEqual([0, 1, 2].map((n) => counted(n, "open port")), ["0 open ports", "1 open port", "2 open ports"]);
+  assert.equal(counted(1, "internet address", "internet addresses"), "1 internet address");
 });
 
 test("a Mac cuts long IPv6 addresses, so two that look the same are not one computer", () => {

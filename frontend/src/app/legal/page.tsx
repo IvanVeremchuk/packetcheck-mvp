@@ -42,9 +42,9 @@ export default function LegalPage() {
           <p>When you request an AI second opinion or a server log check:</p>
           <ul>
             <li>
-              Your report, without the connections between programs on your own computer (except those to a
-              remote-login port), goes to our server and on to an AI model provider through OpenRouter to write
-              the explanation.
+              Your report goes to our server and on to an AI model provider through OpenRouter to write the
+              explanation. Before that, our checker takes out the connections between programs on your own
+              computer that it recognises (those to a remote-login port stay in).
             </li>
             <li>The public IP addresses in it are looked up on AbuseIPDB to check their reputation.</li>
             <li>

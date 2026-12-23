@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, openAsBlob, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { condenseForAI } from "./analyze.ts";
 
@@ -62,6 +65,10 @@ test("no connection inside the computer is sent, whatever the report looks like:
     "short computer names, netstat": (port) => `tcp4 0 0 my-mac.52000 my-mac.${port} ESTABLISHED`,
     "in a table": (port) => `| TCP | 127.0.0.1:52000 | 127.0.0.1:${port} | ESTABLISHED |`,
     "in a list": (port) => `12. TCP 127.0.0.1:52000 127.0.0.1:${port} ESTABLISHED`,
+    "in a list with dots": (port) => `• TCP 127.0.0.1:52000 127.0.0.1:${port} ESTABLISHED`,
+    "with line numbers": (port) => `12: TCP 127.0.0.1:52000 127.0.0.1:${port} ESTABLISHED`,
+    "in a long list": (port) => `12345. TCP 127.0.0.1:52000 127.0.0.1:${port} ESTABLISHED`,
+    "marked as code": (port) => `\`TCP 127.0.0.1:52000 127.0.0.1:${port} ESTABLISHED\``,
     "PowerShell table": (port) => `127.0.0.1 52000 127.0.0.1 ${port} Established`,
   };
   for (const [name, shape] of Object.entries(shapes)) {
@@ -73,8 +80,23 @@ test("no connection inside the computer is sent, whatever the report looks like:
 
 test("open ports, other computers and other lines stay in", () => {
   const kept = ["  TCP    0.0.0.0:135    0.0.0.0:0    LISTENING    1048", "  TCP    [::]:135    [::]:0    LISTENING    1048", "tcp4 0 0 *.7000 *.* LISTEN", "LISTEN 0 1 127.0.0.1:631 0.0.0.0:*", "udp4 0 0 *.5353 *.*",
-    "CONN\tTCP\t192.168.1.20\t50000\t192.168.1.7\t445\tEstablished\t4\tSystem", "tcp6 0 0 2001:db8:1:2.50000 2001:db8:1:2.443 ESTABLISHED", "TASK\tuser-crontab\t0 5 0 5 /bin/x", "SESSION\tanna console Dec 22 10:00"];
+    "CONN\tTCP\t192.168.1.20\t50000\t192.168.1.7\t445\tEstablished\t4\tSystem", "tcp6 0 0 2001:db8:1:2.50000 2001:db8:1:2.443 ESTABLISHED", "TASK\tuser-crontab\t0 5 0 5 /bin/x", "SESSION\tanna console Dec 22 10:00",
+    "a->a 4100 root 4u IPv4 0x2 0t0 TCP 192.168.0.20:9999->203.0.113.25:61022 (ESTABLISHED)", "AUTORUN\tHKCU\tUpd\tpowershell -w hidden 1->1"];
   assert.equal(condenseForAI(kept.join("\n")).text, kept.join("\n"));
+});
+
+test("a file that PowerShell wrote with > (UTF-16), opened with the file button", async () => {
+  const inside = "  TCP    127.0.0.1:52000    127.0.0.1:49672    ESTABLISHED    70";
+  const folder = mkdtempSync(join(tmpdir(), "packetcheck-test-"));
+  try {
+    const path = join(folder, "report.txt");
+    writeFileSync(path, Buffer.from(`\uFEFF${line(1)}\r\n${inside}\r\n${line(2)}\r\n`, "utf16le"));
+    const text = await (await openAsBlob(path)).text(); // the page reads the file with file.text() too
+    assert.ok(text.includes("\0"), "the zeros are there");
+    assert.deepEqual(condenseForAI(text), { text: `${line(1)}\n${line(2)}`, readLines: 2, totalLines: 2, cut: false });
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("one endless line is cut, and counts as not fully read", () => {

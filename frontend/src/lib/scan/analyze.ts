@@ -491,10 +491,12 @@ function fmtSocket(s: Socket): string {
 
 const RANK: Record<Severity, number> = { high: 0, medium: 1, low: 2, info: 3 };
 
+// Windows PowerShell 5.1 saves UTF-8 with a byte-order mark.
+// A file written with ">" in PowerShell is UTF-16: read as UTF-8, every second character is a zero.
+const withoutZeros = (input: string) => input.replace(/\0/g, "").replace(/^[\uFEFF\uFFFD]+/, "");
+
 export function analyze(input: string): ScanResult {
-  // Windows PowerShell 5.1 saves UTF-8 with a byte-order mark.
-  // A file written with ">" in PowerShell is UTF-16: read as UTF-8, every second character is a zero.
-  const text = input.replace(/\0/g, "").replace(/^[\uFEFF\uFFFD]+/, "");
+  const text = withoutZeros(input);
   const sockets: Socket[] = [];
   const extra = emptyExtra();
   let format: SourceFormat;
@@ -533,15 +535,17 @@ export function analyze(input: string): ScanResult {
     if (s.localPort === 5900 && (s.process ? MAC_SCREEN.test(s.process) : format === "macos-netstat" || isOn(screen))) return screen;
     if (s.localPort === 22 && isOn("Remote Login") && (!s.process || /^(launchd|sshd)/.test(s.process))) return "Remote Login";
   };
-  const switchedOn = (name: string) => ({
+  const switchedOn = (name: string, sure = true) => ({
     id: `sharing-${name}`,
     severity: "medium" as const,
-    title: `${name} is switched on`,
+    title: sure ? `${name} is switched on` : `${name} seems to be on`,
     detail:
       name === "Remote Login"
         ? "Someone who knows a password of this Mac can sign in from another computer and run commands."
         : "Someone with access can see and control the screen of this Mac from another computer.",
-    action: `System Settings → General → Sharing → turn off ${name}, unless you use it.`,
+    action: `System Settings → General → Sharing → turn off ${name}, unless you use it.${
+      sure ? "" : " If Screen Sharing and Remote Management are both off there, another program uses this port: our free scanner shows its name when it can."
+    }`,
   });
 
   // Who is connected to a port of this computer from the internet, or from a place that a bare name does not show.
@@ -587,7 +591,7 @@ export function analyze(input: string): ScanResult {
       if (outgoing && !login) continue;
       add(
         {
-          id: `inbound-${c.localPort}`,
+          id: `${login ? "inbound" : "on"}-${c.localPort}`,
           severity: outside && login && !outgoing ? "high" : "medium",
           title: `A connection uses this computer's port for ${name}`,
           detail: [
@@ -671,7 +675,7 @@ export function analyze(input: string): ScanResult {
     if (!known) continue;
     const onMac = macSwitch(s);
     if (onMac) {
-      add(switchedOn(onMac), fmtSocket(s));
+      add(switchedOn(onMac, !!s.process || isOn(onMac)), fmtSocket(s)); // netstat on a Mac names no program
       continue;
     }
     // A stranger on a login port is a finding of its own (rule 1).
@@ -789,7 +793,9 @@ export function analyze(input: string): ScanResult {
   const toolHits: Array<[ToolInfo, string]> = [];
   for (const s of sockets) {
     const t = toolFor(s.process, s.path);
-    if (t) toolHits.push([t, fmtSocket(s)]);
+    // Findings go to the AI too, so a connection inside this computer is not written out here (see condenseForAI).
+    const inside = s.kind === "conn" && isInside(s) && ![s.localPort, s.remotePort!].some((port) => isLogin(port, extra.rdpPort));
+    if (t) toolHits.push([t, inside ? `${s.process || s.path} is running` : fmtSocket(s)]);
   }
   for (const p of extra.procs) {
     const t = toolFor(p.name, p.path);
@@ -1044,7 +1050,7 @@ export function analyze(input: string): ScanResult {
 function insidePorts(line: string): number[] | null {
   const words = line.split(/[\s|]+/);
   const columns = line.match(/^(?:CONN\s+TCP\s+)?(\S+)\s+(\d{1,5})\s+(\S+)\s+(\d{1,5})(?:\s|$)/i); // our scanner, or a PowerShell table
-  const arrow = words.find((word) => word.includes("->")); // lsof
+  const arrow = words.find((word, i) => word.includes("->") && /^(tcp|udp)$/i.test(words[i - 1])); // lsof
   let ends: Array<[string, number, string?]> = [];
   if (columns) ends = [[columns[1], Number(columns[2])], [columns[3], Number(columns[4])]];
   else if (arrow) ends = arrow.split("->").map(splitHostPort);
@@ -1059,7 +1065,8 @@ function insidePorts(line: string): number[] | null {
 // is cut at the end of a line, and the page says how much was read.
 export type Condensed = { text: string; readLines: number; totalLines: number; cut: boolean };
 
-export function condenseForAI(text: string, maxChars = 24000): Condensed {
+export function condenseForAI(input: string, maxChars = 24000): Condensed {
+  const text = withoutZeros(input);
   const keep: string[] = [];
   let length = 0;
   let totalLines = 0;
@@ -1070,7 +1077,7 @@ export function condenseForAI(text: string, maxChars = 24000): Condensed {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (!line) continue;
-    const clean = line.replace(/^[>|\s]+/, "").replace(/^(\d{1,4}[.)]|[-*])\s+/, ""); // also quoted in a mail, in a table or in a list
+    const clean = line.replace(/^[>|`\s]+/, "").replace(/^(\d{1,5}[.):]|[-*•])\s+/, ""); // also quoted in a mail, in a table or in a list
     if (dropped && /^\[[^\]]+\]$/.test(clean)) continue; // netstat -b: the program of the line before
     const own = clean.match(/^LISTEN\s+TCP\s+(\S+)\s+(\d+)/);
     dropped = chatter(own ? (isLoopback(own[1]) ? [Number(own[2])] : null) : insidePorts(clean));
