@@ -561,10 +561,13 @@ html.pc-going .pc main h1 { view-transition-name: none; }
   .ui-tab { padding: 0 6px; font-size: 0.9375rem; }
   .pc-opinion { padding: 10px; }
 }
+@media (max-width: 430px) {
+  /* A phone, signed in: the bar keeps the name, "Your checks" and the account, and the footer has the rest.
+     With "Guides" beside them the bar was a few pixels wider than a 390 px screen. */
+  .pc-top__in:has(.pc-top__account a) nav { display: none; }
+}
 @media (max-width: 350px) {
   .pc-top nav .is-mid { display: none; }
-  /* The narrowest phones: signed in, the bar keeps the name, the app and the account; the footer has the rest. */
-  .pc-top__in:has(.pc-top__account a) nav { display: none; }
   .pc-mark { font-size: 1.0625rem; gap: 8px; }
   .pc-top__account { gap: 4px; }
 }
