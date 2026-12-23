@@ -759,8 +759,10 @@ const MORE: Guide[] = [
         <p>
           Send them the link <b>packetcheck.net</b> and ask them to follow the steps for their computer. The
           scan takes about 30 seconds, changes nothing, and saves a file called{" "}
-          <code>packetcheck-report.txt</code> on the Windows Desktop (or in the home folder on a Mac). Ask
-          them to email or message you that file, then paste it into the free checker on your own phone.
+          <code>packetcheck-report.txt</code> on the Windows Desktop (or in the home folder on a Mac). If an
+          older report is still open, the new one gets a number, for example{" "}
+          <code>packetcheck-report-2.txt</code>. Use the newest. Ask them to email or message you that file,
+          then paste it into the free checker on your own phone.
         </p>
         <p>
           Or check by hand together with <Link href="/guides/check-remote-access">this guide</Link>. If you

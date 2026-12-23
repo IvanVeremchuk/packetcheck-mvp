@@ -63,8 +63,9 @@ export default function DocsPage() {
           </div>
           <p className="pc-docs__note">
             The report is saved as <code>packetcheck-report.txt</code> on your Desktop (Windows) or in your
-            home folder (macOS and Linux), and copied to the clipboard. The scan needs no
-            administrator rights. Without them, the report cannot name some programs of the system (macOS and
+            home folder (macOS and Linux), and copied to the clipboard. If an older report is still open, the
+            new one gets a number, for example <code>packetcheck-report-2.txt</code>. Use the newest. The scan
+            needs no administrator rights. Without them, the report cannot name some programs of the system (macOS and
             Linux) or show antivirus exclusions (Windows).
           </p>
           <p className="pc-docs__note">

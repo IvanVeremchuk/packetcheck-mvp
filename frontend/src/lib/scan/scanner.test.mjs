@@ -1,7 +1,7 @@
 // Runs the macOS and Linux scanner with made-up system commands, so it reads nothing about the real connections.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -10,7 +10,9 @@ import { analyze } from "./analyze.ts";
 import { verdictText } from "./verdict.ts";
 
 const SCRIPT = fileURLToPath(new URL("../../../public/scan/packetcheck-scan.sh", import.meta.url));
-const QUIET = ["who", "ps", "launchctl", "dscl", "getent", "crontab", "systemctl", "plutil", "sw_vers"];
+// What a normal computer gives here. No data at all from one of these means that the step did not work.
+const USUAL = { who: "echo 'anna console Dec 22 10:00'", ps: "echo '  1 /sbin/launchd'", launchctl: "echo 'disabled services = {'", dscl: "echo GroupMembership:", getent: "echo users:x:100:", crontab: "exit 1", systemctl: "echo cron.service enabled", plutil: "", sw_vers: "echo 26.1" };
+const QUIET = Object.keys(USUAL);
 
 // All made-up commands are one file with many names: macOS checks every new program file, which is slow.
 const bin = mkdtempSync(join(tmpdir(), "packetcheck-test-"));
@@ -18,19 +20,29 @@ writeFileSync(join(bin, "command"), '#!/bin/sh\n. "$FAKE/${0##*/}"\n', { mode: 0
 for (const name of ["uname", "id", "lsof", "ss", "netstat", ...QUIET]) symlinkSync("command", join(bin, name));
 after(() => rmSync(bin, { recursive: true }));
 
-/** The report, when the commands print these texts. A command that is not given fails (exit 127). */
-function report(system, commands) {
+/** The report and the window, when the commands print these texts. A command that is not given fails (exit 127). */
+function scan(system, commands, { prepare = () => {}, without, env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "packetcheck-test-"));
   try {
-    const all = { uname: `echo ${system}`, id: "echo 501", ...Object.fromEntries(QUIET.map((name) => [name, ""])), lsof: "exit 127", ss: "exit 127", netstat: "exit 127", ...commands };
+    const all = { uname: `echo ${system}`, id: "echo 501", ...USUAL, lsof: "exit 127", ss: "exit 127", netstat: "exit 127", ...commands };
     for (const [name, body] of Object.entries(all)) writeFileSync(join(dir, name), `${body}\n`);
-    const out = join(dir, "report.txt");
-    const run = spawnSync("sh", [SCRIPT], { env: { PATH: `${bin}:/usr/bin:/bin`, FAKE: dir, HOME: dir, PACKETCHECK_OUT: out, PACKETCHECK_NOCLIP: "1", PACKETCHECK_NOOPEN: "1" }, encoding: "utf8" });
-    assert.equal(run.status, 0, run.stderr);
-    return readFileSync(out, "utf8");
+    const home = join(dir, "home");
+    mkdirSync(home);
+    prepare(home);
+    if (without) unlinkSync(join(bin, without));
+    const run = spawnSync("sh", [SCRIPT], { env: { PATH: `${bin}:/usr/bin:/bin`, FAKE: dir, HOME: home, TMPDIR: dir, PACKETCHECK_NOCLIP: "1", PACKETCHECK_NOOPEN: "1", ...env }, encoding: "utf8" });
+    const saved = run.stdout.match(/Report saved to: (.+)/)?.[1];
+    return { status: run.status, window: run.stdout, errors: run.stderr, saved: saved?.replace(home, "~"), text: saved && existsSync(saved) ? readFileSync(saved, "utf8") : undefined, old: existsSync(join(home, "packetcheck-report.txt")) && readFileSync(join(home, "packetcheck-report.txt"), "utf8") };
   } finally {
-    rmSync(dir, { recursive: true });
+    if (without) symlinkSync("command", join(bin, without));
+    chmodSync(join(dir, "home"), 0o755);
+    rmSync(dir, { recursive: true, force: true });
   }
+}
+function report(system, commands) {
+  const { status, errors, text } = scan(system, commands);
+  assert.deepEqual([status, errors], [0, ""]);
+  return text;
 }
 const print = (...lines) => `cat <<'END'\n${lines.join("\n")}\nEND`;
 const sockets = (text) => text.split("\n").filter((line) => /^(LISTEN|CONN)/.test(line)).map((line) => line.split("\t").slice(0, 9).join(" ").trim()).sort();
@@ -78,6 +90,81 @@ test("the Windows scanner never says that a report was saved or copied when it w
   assert.match(script, /if \(\$saved\) \{ try \{ Start-Process -FilePath \$file \}/, "opens only what it saved");
   assert.match(script, /if \(\$saved\) \{ Write-Host "  Report saved to: \$file"/);
   assert.equal(script.match(/packetcheck-report/g).length, 1, "one place for the name");
+});
+
+const NORMAL = {
+  Darwin: { lsof: LSOF, netstat: print("tcp4 0 0 *.3000 *.* LISTEN", "tcp4 0 0 192.168.1.20.50000 142.250.80.46.443 ESTABLISHED") },
+  Linux: { lsof: LSOF, ss: print("LISTEN 0 511 *:3000 *:*", "ESTAB 0 0 192.168.1.20:50000 142.250.80.46:443") },
+};
+
+test("an old report that cannot be written: the new one gets the next name, and the old one is never called saved", () => {
+  const locked = (names, folder = 0o755) => (home) => {
+    for (const name of names) writeFileSync(join(home, name), "OLD REPORT", { mode: 0o444 });
+    chmodSync(home, folder);
+  };
+  for (const [system, commands] of Object.entries(NORMAL)) {
+    const cases = {
+      "one is locked": [locked(["packetcheck-report.txt"]), /^~\/packetcheck-report-2\.txt$/],
+      "two are locked": [locked(["packetcheck-report.txt", "packetcheck-report-2.txt"]), /^~\/packetcheck-report-3\.txt$/],
+      "a folder that cannot be written": [locked(["packetcheck-report.txt"], 0o555), /\/packetcheck\.\w+\/packetcheck-report\.txt$/],
+    };
+    for (const [name, [prepare, path]] of Object.entries(cases)) {
+      const run = scan(system, commands, { prepare });
+      assert.deepEqual([run.status, run.errors, run.old], [0, "", "OLD REPORT"], name);
+      assert.match(run.saved, path, name);
+      assert.match(run.text, /^#PACKETCHECK v1 [^]*\nINFO\tseconds\t\d+\n$/, name);
+      assert.match(run.window, /No obvious remote access spotted/, name);
+    }
+    const nowhere = scan(system, commands, { prepare: locked([], 0o555), env: { TMPDIR: "/nowhere" } });
+    assert.deepEqual([nowhere.status, nowhere.errors, nowhere.saved], [1, "", undefined]);
+    assert.match(nowhere.window, /could not be saved, so nothing was checked/);
+    assert.doesNotMatch(nowhere.window, /No obvious|Done in|Log copied|Open the file/);
+  }
+});
+
+test("a step without data: the window names it and never says that nothing was found, and the site is never green", () => {
+  const web = "tcp4 0 0 192.168.1.20.50000 142.250.80.46.443 ESTABLISHED";
+  const cases = [
+    ["Darwin", { netstat: "exit 1" }, "the full list of connections"], ["Darwin", { netstat: "", lsof: "" }, "open ports, live connections, the full list of connections"],
+    ["Darwin", { netstat: print(web), lsof: "" }, "open ports"], ["Darwin", { netstat: print("tcp4 0 0 *.3000 *.* LISTEN"), lsof: "" }, "live connections"],
+    ["Darwin", { ps: "" }, "running programs"], ["Darwin", { ps: "exit 1" }, "running programs"], ["Darwin", { launchctl: "" }, "sharing settings"], ["Darwin", { dscl: "exit 1" }, "administrator accounts"], ["Darwin", { who: "exit 1" }, "who is logged in"],
+    ["Linux", { ss: "exit 1" }, "the full list of connections"], ["Linux", { systemctl: "exit 127" }, "services that start automatically"], ["Linux", { getent: "" }, "administrator accounts"], ["Linux", { ps: "" }, "running programs"],
+    ["Darwin", {}, "program names of the connections", "lsof"], ["Darwin", {}, "the full list of connections", "netstat"], ["Darwin", {}, "running programs", "ps"], ["Linux", {}, "program names of the connections", "lsof"],
+  ];
+  for (const [system, commands, part, without] of cases) {
+    const name = `${system}: ${part}`;
+    // The real ps is in /bin, so a missing one is played by its exit code.
+    const run = without === "ps" ? scan(system, { ...NORMAL[system], ps: "exit 127" }) : scan(system, { ...NORMAL[system], ...commands }, { without });
+    assert.deepEqual([run.status, run.errors], [0, ""], name);
+    assert.ok(run.window.includes(`! Could not be checked: ${part}. So we can't say all clear here.`), `${name}\n${run.window}`);
+    assert.doesNotMatch(run.window, /No obvious/, name);
+    const result = analyze(run.text);
+    assert.equal(result.verdict, "review", name);
+    assert.match(verdictText(result).title, /can't say all clear/, name);
+    if (result.gaps.includes("unchecked")) assert.ok(verdictText(result).text.includes(`The scanner could not check: ${part}.`), name);
+  }
+  for (const [system, commands] of Object.entries(NORMAL)) {
+    const run = scan(system, commands);
+    assert.match(run.window, /No obvious remote access spotted/);
+    assert.deepEqual([analyze(run.text).verdict, analyze(run.text).gaps], ["clear", []], system);
+  }
+});
+
+test("the Windows scanner names the steps without data, and only then says less", () => {
+  const script = readFileSync(new URL("../../../public/scan/packetcheck-scan.ps1", import.meta.url), "utf8");
+  for (const part of ["Remote Desktop setting", "running programs", "services", "scheduled tasks", "administrator accounts", "who is signed in", "open ports", "live connections"]) assert.ok(script.includes(`$unchecked.Add('${part}')`), part);
+  assert.match(script, /Emit @\('INFO', 'unchecked'[^]*Emit @\('INFO', 'seconds'/, "the line about the end stays the last one");
+  assert.match(script, /\$notes\.Add\("Could not be checked: [^]*if \(\$notes\.Count -eq 0\) \{\s*Write-Host '  No obvious/, "a note, so the green sentence does not come");
+});
+
+test("a nearly empty report of our scanner is never all clear", () => {
+  const lines = { head: "#PACKETCHECK v1 os=windows", up: "INFO\televated\t0", door: "LISTEN\tTCP\t0.0.0.0\t135\t9\tsvchost.exe\t", conn: "CONN\tTCP\t192.168.1.20\t50000\t142.250.80.46\t443\tEstablished\t9\tx.exe\t", none: "INFO\tunchecked\trunning programs, services", end: "INFO\tseconds\t1" };
+  const verdict = (...names) => analyze(names.map((name) => lines[name]).join("\n")).verdict;
+  assert.equal(verdict("head", "up", "door", "conn", "end"), "clear");
+  for (const names of [["head"], ["head", "end"], ["head", "up", "end"], ["head", "up", "door", "end"], ["head", "up", "conn", "end"], ["head", "up", "door", "conn"], ["up", "door", "conn"], ["head", "up", "door", "conn", "none", "end"]]) {
+    assert.equal(verdict(...names), "review", names.join());
+    assert.equal(analyze(names.map((name) => lines[name].replace(/\t/g, " ")).join("\n")).verdict, "review", `${names.join()}, spaces`);
+  }
 });
 
 test("a list from the system that failed or was cut never looks complete", () => {

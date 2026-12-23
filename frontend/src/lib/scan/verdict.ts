@@ -2,7 +2,7 @@ import type { Gap, ScanResult } from "./analyze.ts";
 
 // The words above the findings. "All clear" is said only about a report that shows everything the rules need.
 
-const GAP_TEXT: Record<Exclude<Gap, "unreadable" | "no-programs" | "some-names">, string> = {
+const GAP_TEXT: Record<Exclude<Gap, "unreadable" | "no-programs" | "some-names" | "unchecked">, string> = {
   "no-listen": "It has no lines about open doors (LISTEN), so we do not know which doors are open.",
   "no-conns": "It has no live connections, so we do not know if someone is connected right now.",
   cut: "Its first or last lines are missing, so a part of the report is probably missing too.",
@@ -20,16 +20,18 @@ const VISITOR = /^(visitor|on)-/;
 export const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** A line break in the text starts a new paragraph. */
-export function verdictText({ verdict, findings, gaps, format }: ScanResult): { title: string; text: string } {
+export function verdictText({ verdict, findings, gaps, format, unchecked }: ScanResult): { title: string; text: string } {
   const old = format === "packetcheck" && gaps.includes("own-only");
-  const missing = gaps.flatMap((gap) => (gap === "unreadable" || gap === "no-programs" || gap === "some-names" ? [] : gap === "own-only" && old ? OLD_SCANNER : GAP_TEXT[gap]));
+  const missing = gaps.flatMap((gap) => (gap === "unreadable" || gap === "no-programs" || gap === "some-names" ? [] : gap === "unchecked" ? `The scanner could not check: ${unchecked}.` : gap === "own-only" && old ? OLD_SCANNER : GAP_TEXT[gap]));
   const full =
     format === "packetcheck"
       ? old
         ? "For a full check, download the newest scanner and run it again."
         : gaps.includes("part-list")
           ? "For a full check, run our scanner again. If you see this message again, this computer does not show us every connection, so we can't say all clear here. Ask someone you know and trust, not someone who called you, to check it."
-          : "For a full check, run our scanner again and paste the whole report."
+          : gaps.includes("unchecked")
+            ? "For a full check, run our scanner again. If you see this message again, this computer does not let us check everything, so we can't say all clear here. Ask someone you know and trust, not someone who called you, to check it."
+            : "For a full check, run our scanner again and paste the whole report."
       : "For a full check, run our free scanner. It needs no password.";
   const partial = missing.length > 0 ? ` ${full} This report does not show everything. ${missing.join(" ")}` : "";
 
@@ -62,7 +64,7 @@ export function verdictText({ verdict, findings, gaps, format }: ScanResult): { 
     };
   }
   if (verdict === "review") {
-    return { title: "We can't say all clear", text: `${full}${gaps.includes("part-list") ? "\n" : " "}We found no remote access in the lines we could read, but this report does not show everything. ${missing.join(" ")}` };
+    return { title: "We can't say all clear", text: `${full}${gaps.includes("part-list") || gaps.includes("unchecked") ? "\n" : " "}We found no remote access in the lines we could read, but this report does not show everything. ${missing.join(" ")}` };
   }
   return {
     title: "No remote access spotted",

@@ -11,7 +11,6 @@
 # It needs no administrator rights. A "?" in the report is a program of the system
 # or of another user: only an administrator can see its name.
 
-OUT="${PACKETCHECK_OUT:-$HOME/packetcheck-report.txt}"
 TOOLS='teamviewer|anydesk|rustdesk|screenconnect|connectwise|splashtop|logmein|gotoassist|ammyy|vnc|x11vnc|netsupport|atera|meshagent|simplehelp|supremo|remotepc|zohoassist|dwagent|radmin|action1|kaseya|tacticalrmm|ngrok|cloudflared|chisel|frpc|frps|socat|ncat|netcat|remoting_host|chrome-remote-desktop|beyondtrust|bomgar|nomachine|nxserver|pulseway|ninjarmm|syncro|meterpreter|sliver|havoc|hoptodesk|(^|[^u])todesk|getscreen'
 OS=$(uname -s)
 START=$(date +%s)
@@ -26,7 +25,25 @@ emit() {
   printf '\n'
 }
 
+# The steps that gave no data. While there is one, this scan never says that nothing was found.
+MISSING=
+miss() { MISSING="${MISSING:+$MISSING, }$1"; }
+
 printf '\n  PacketCheck quick scan\n  Read-only. Nothing is changed or uploaded.\n\n'
+
+# The report of an earlier scan can belong to an administrator. Then take the next name, and never open the old one.
+FIRST="${PACKETCHECK_OUT:-$HOME/packetcheck-report.txt}"
+OUT=
+for f in "$FIRST" "${FIRST%.txt}-2.txt" "${FIRST%.txt}-3.txt" "${FIRST%.txt}-4.txt" "${FIRST%.txt}-5.txt"; do
+  if (: > "$f") 2>/dev/null; then OUT=$f; break; fi
+done
+if [ -z "$OUT" ]; then
+  DIR=$(mktemp -d "${TMPDIR:-/tmp}/packetcheck.XXXXXX" 2>/dev/null) && OUT="$DIR/packetcheck-report.txt"
+fi
+if [ -z "$OUT" ] || ! (: > "$OUT") 2>/dev/null; then
+  printf '  The report could not be saved, so nothing was checked.\n  Make sure that you can save files in your home folder, and run the scan again.\n\n'
+  exit 1
+fi
 
 {
   echo "#PACKETCHECK v1 os=$(echo "$OS" | tr 'A-Z' 'a-z') date=$(date -u +%Y-%m-%dT%H:%M:%S)"
@@ -84,17 +101,23 @@ fi
   $1 == "S" && /ESTAB/    { lines++; row($5, $6, "ESTABLISHED", "", "?", "") }
   $1 == "S" && /SYN.SENT/ { row($5, $6, "SYN_SENT", "", "?", "") }
   END { print "INFO\tconnections\t" (full && lines ? "all" : "part") }' >> "$OUT"
+command -v lsof >/dev/null 2>&1 || miss 'program names of the connections'
 
 echo '  [2/5] Remote logins and sharing'
-who 2>/dev/null | while read -r line; do emit SESSION "$line" >> "$OUT"; done
+WHO=$(who 2>/dev/null) || miss 'who is logged in'
+printf '%s\n' "$WHO" | grep . | while read -r line; do emit SESSION "$line" >> "$OUT"; done
 if [ "$OS" = "Darwin" ]; then
-  launchctl print-disabled system 2>/dev/null | grep -E '"com.openssh.sshd"|"com.apple.screensharing"' | while read -r line; do emit SHARING "$line" >> "$OUT"; done
+  SWITCHES=$(launchctl print-disabled system 2>/dev/null)
+  [ -n "$SWITCHES" ] || miss 'sharing settings'
+  printf '%s\n' "$SWITCHES" | grep -E '"com.openssh.sshd"|"com.apple.screensharing"' | while read -r line; do emit SHARING "$line" >> "$OUT"; done
   # macOS keeps this file while Remote Management is on.
   [ -e "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd" ] && emit SHARING '"com.apple.RemoteManagement" => enabled' >> "$OUT"
 fi
 
 echo '  [3/5] Remote-control programs'
-ps -axo pid=,comm= 2>/dev/null | grep -Ei "^ *[0-9]+ +(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/)|$TOOLS" | while read -r pid comm; do
+PROGRAMS=$(ps -axo pid=,comm= 2>/dev/null)
+[ -n "$PROGRAMS" ] || miss 'running programs'
+printf '%s\n' "$PROGRAMS" | grep -Ei "^ *[0-9]+ +(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/)|$TOOLS" | while read -r pid comm; do
   emit PROC "$(basename -- "$comm")" "$pid" "$comm" >> "$OUT"
 done
 
@@ -102,6 +125,7 @@ echo '  [4/5] Things that start automatically'
 if [ "$OS" = "Darwin" ]; then
   for dir in /Library/LaunchAgents /Library/LaunchDaemons "$HOME/Library/LaunchAgents"; do
     [ -d "$dir" ] || continue
+    [ -r "$dir" ] || miss "$dir"
     for f in "$dir"/*.plist; do
       [ -f "$f" ] || continue
       prog=$(plutil -extract Program raw "$f" 2>/dev/null || plutil -extract ProgramArguments.0 raw "$f" 2>/dev/null)
@@ -111,19 +135,22 @@ if [ "$OS" = "Darwin" ]; then
 else
   crontab -l 2>/dev/null | grep -v '^#' | grep -v '^$' | while read -r line; do emit TASK "user-crontab" "$line" >> "$OUT"; done
   for f in /etc/cron.d/*; do [ -f "$f" ] && emit TASK "/etc/cron.d" "$(basename "$f")" >> "$OUT"; done
-  if command -v systemctl >/dev/null 2>&1; then
-    systemctl list-unit-files --type=service --state=enabled --no-legend 2>/dev/null | awk '{print $1}' | while read -r unit; do
-      exe=$(systemctl show -p ExecStart --value "$unit" 2>/dev/null | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
-      emit AUTORUN systemd "$unit" "$exe" >> "$OUT"
-    done
-  fi
+  UNITS=$(systemctl list-unit-files --type=service --state=enabled --no-legend 2>/dev/null | awk '{print $1}')
+  [ -n "$UNITS" ] || miss 'services that start automatically'
+  printf '%s\n' "$UNITS" | grep . | while read -r unit; do
+    exe=$(systemctl show -p ExecStart --value "$unit" 2>/dev/null | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
+    emit AUTORUN systemd "$unit" "$exe" >> "$OUT"
+  done
   for f in "$HOME"/.config/autostart/*.desktop; do [ -f "$f" ] && emit AUTORUN autostart "$(basename "$f")" "$(grep -m1 '^Exec=' "$f" | cut -d= -f2-)" >> "$OUT"; done
 fi
 
 echo '  [5/5] Administrator accounts'
 if [ "$OS" = "Darwin" ]; then
-  dscl . -read /Groups/admin GroupMembership 2>/dev/null | cut -d: -f2- | tr ' ' '\n' | grep -v '^$' | while read -r u; do emit ADMIN "$u" local >> "$OUT"; done
+  ADMINS=$(dscl . -read /Groups/admin GroupMembership 2>/dev/null)
+  [ -n "$ADMINS" ] || miss 'administrator accounts'
+  printf '%s\n' "$ADMINS" | cut -d: -f2- | tr ' ' '\n' | grep -v '^$' | while read -r u; do emit ADMIN "$u" local >> "$OUT"; done
 else
+  [ -n "$(getent group 2>/dev/null)" ] || miss 'administrator accounts'
   for g in sudo wheel admin; do
     getent group "$g" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | grep -v '^$' | while read -r u; do emit ADMIN "$u" "$g" >> "$OUT"; done
   done
@@ -132,6 +159,7 @@ if [ -f "$HOME/.ssh/authorized_keys" ]; then
   emit SSHKEYS "$HOME/.ssh/authorized_keys" "$(grep -cv '^#' "$HOME/.ssh/authorized_keys" 2>/dev/null)" >> "$OUT"
 fi
 
+[ -z "$MISSING" ] || emit INFO unchecked "$MISSING" >> "$OUT"
 END=$(date +%s)
 emit INFO seconds "$((END - START))" >> "$OUT"
 
@@ -147,7 +175,12 @@ if grep -Eq '^SESSION.*\([0-9a-fA-F.:]+\)' "$OUT"; then
 fi
 T=$(grep '^PROC' "$OUT" | cut -f2 | sort -u | tr '\n' ' ')
 if [ -n "$T" ]; then echo "  ! Remote-control or unusual programs running: $T"; FOUND=1; fi
-[ $FOUND -eq 0 ] && echo '  No obvious remote access spotted in the quick check.'
+[ "$L" -gt 0 ] || miss 'open ports'
+[ "$C" -gt 0 ] || miss 'live connections'
+grep -q '^INFO	connections	all' "$OUT" || miss 'the full list of connections'
+tail -n 1 "$OUT" | grep -q '^INFO	seconds' || miss 'the end of the report (is the disk full?)'
+if [ -n "$MISSING" ]; then echo "  ! Could not be checked: $MISSING. So we can't say all clear here."
+elif [ $FOUND -eq 0 ]; then echo '  No obvious remote access spotted in the quick check.'; fi
 
 # Copy the log to the clipboard and open the file, so the next step is just "paste".
 # Skipped quietly when the tool is missing. Neither step changes anything on the system.
