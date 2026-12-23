@@ -38,3 +38,18 @@ test("an example result says that it is not the visitor's computer", () => {
   assert.match(read("../components/scan/ScanResultView.tsx"), /data-example/);
   assert.match(home, /not your computer/i);
 });
+
+test("the colours of findings are used for findings only", () => {
+  // Red, amber and the green tint mean "high", "check" and "all clear" about the visitor's computer.
+  // Notes, limits, help and errors must not borrow them.
+  const lines = css.split("\n").filter((line) => /var\(--(?:ok|medium|high)-bg\)/.test(line));
+  assert.ok(lines.length >= 6, "the finding colours are in use");
+  for (const line of lines) assert.match(line, /^\.(?:ui-pill--|pc-result__verdict--)/, line.trim().slice(0, 80));
+});
+
+test("a phone is not asked which system it runs", () => {
+  const launcher = read("../components/landing/ScanLauncher.tsx");
+  assert.match(launcher, /phone \? null : detectedOS/);
+  assert.match(launcher, /Pick your computer's system/);
+});
+
