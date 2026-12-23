@@ -1,6 +1,5 @@
-import Link from "next/link";
 import "../landing.css";
-import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
+import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { CHARGE_RULE } from "@/lib/checks";
 import { pageMeta } from "@/lib/meta";
 import { PAYMENTS_OPEN } from "@/lib/payments";
@@ -14,18 +13,11 @@ export const metadata = pageMeta({
 export default function LegalPage() {
   return (
     <div className="pc">
-      <header className="pc-bar">
-        <Mark />
-        <nav aria-label="Main">
-          <Link href="/#scan">Scanner</Link>
-          <Link href="/pricing">Pricing</Link>
-          <AccountLink />
-        </nav>
-      </header>
+      <SiteHeader />
 
-      <main className="pc-docs">
+      <main id="main" className="pc-wrap pc-docs">
         <article className="pc-legal">
-          <h1 className="pc-h2">Privacy and terms</h1>
+          <h1>Privacy and terms</h1>
           <p className="pc-legal__date">Last updated 22 December 2026</p>
 
           <h2>What stays on your computer</h2>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import "../../landing.css";
-import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
+import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { GUIDES, getGuide } from "@/lib/guides";
 import type { Metadata } from "next";
 
@@ -39,18 +39,11 @@ export default async function GuidePage({ params }: Props) {
 
   return (
     <div className="pc">
-      <header className="pc-bar">
-        <Mark />
-        <nav aria-label="Main">
-          <Link href="/guides">Guides</Link>
-          <Link href="/#scan">Scanner</Link>
-          <AccountLink />
-        </nav>
-      </header>
+      <SiteHeader current="guides" />
 
-      <main className="pc-docs">
+      <main id="main" className="pc-wrap pc-docs">
         <article className="pc-legal pc-guide">
-          <h1 className="pc-h2">{guide.title}</h1>
+          <h1>{guide.title}</h1>
           <p className="pc-legal__date">Updated {guide.updated}</p>
           {guide.body}
         </article>

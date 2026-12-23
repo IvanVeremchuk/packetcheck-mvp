@@ -1,6 +1,6 @@
 import Link from "next/link";
 import "../landing.css";
-import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
+import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { GUIDES } from "@/lib/guides";
 import { pageMeta } from "@/lib/meta";
 
@@ -13,18 +13,11 @@ export const metadata = pageMeta({
 export default function GuidesPage() {
   return (
     <div className="pc">
-      <header className="pc-bar">
-        <Mark />
-        <nav aria-label="Main">
-          <Link href="/#scan">Scanner</Link>
-          <Link href="/pricing">Pricing</Link>
-          <AccountLink />
-        </nav>
-      </header>
+      <SiteHeader current="guides" />
 
-      <main className="pc-docs">
+      <main id="main" className="pc-wrap pc-docs">
         <div className="pc-docs__intro">
-          <h1 className="pc-h2">Guides</h1>
+          <h1>Guides</h1>
           <p>What to do after a remote-access scam, and how to check a computer by hand. Every step works without PacketCheck.</p>
         </div>
         <ul className="pc-guides">

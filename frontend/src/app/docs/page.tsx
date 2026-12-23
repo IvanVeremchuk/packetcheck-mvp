@@ -1,6 +1,5 @@
-import Link from "next/link";
 import "../landing.css";
-import { AccountLink, Footer, Mark } from "@/components/landing/Chrome";
+import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { SCANNERS } from "@/lib/scan/scanners";
 import { CHARGE_RULE, IPV4_ONLY, MAX_ADDRESSES, MAX_EXPLANATIONS } from "@/lib/checks";
 import { pageMeta } from "@/lib/meta";
@@ -33,18 +32,11 @@ const FORMATS: Array<[string, string]> = [
 export default function DocsPage() {
   return (
     <div className="pc">
-      <header className="pc-bar">
-        <Mark />
-        <nav aria-label="Main">
-          <Link href="/#scan">Scanner</Link>
-          <Link href="/pricing">Pricing</Link>
-          <AccountLink />
-        </nav>
-      </header>
+      <SiteHeader current="docs" />
 
-      <main className="pc-docs">
+      <main id="main" className="pc-wrap pc-docs">
         <div className="pc-docs__intro">
-          <h1 className="pc-h2">How the scan works</h1>
+          <h1>How the scan works</h1>
           <p>
             The scanner is a plain text script. It only reads, it sends nothing, and it finishes in a few
             seconds. Open it in any text editor before you run it.
