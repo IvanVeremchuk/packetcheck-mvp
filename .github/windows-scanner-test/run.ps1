@@ -22,24 +22,43 @@ if ($As -ne 'admin') {
 }
 $desktop = [Environment]::GetFolderPath('Desktop', 'Create')
 $downloads = Join-Path $profileDir 'Downloads'
-$report = Join-Path $desktop 'packetcheck-report.txt'
+$reports = Join-Path $desktop 'packetcheck-report*.txt'
 $scanner = Join-Path $downloads 'packetcheck-scan.ps1'
 
-function Scan([string]$name, [string]$program, [string]$arguments) {
+# $held: names of old reports that this process holds open during the run, so that nobody else can write to them.
+function Scan([string]$name, [string]$program, [string]$arguments, [string[]]$held = @()) {
   $base = Join-Path $work "$As-$name"
   Write-Host "  $As, $name"
+  $handles = @()
   try {
-    # Never take the report of the run before for a new one.
-    if (Test-Path $report) { Remove-Item $report -Force }
+    # Notepad can still hold a report of the run before. That one stays, and is too old to pass for a new one.
+    Remove-Item $reports -Force -ErrorAction SilentlyContinue
+    $old = [System.Text.Encoding]::ASCII.GetBytes('OLD REPORT')
+    foreach ($one in $held) {
+      $handle = [System.IO.File]::Open((Join-Path $desktop $one), 'Create', 'ReadWrite', 'Read')
+      $handles += $handle
+      $handle.Write($old, 0, $old.Length)
+      $handle.Flush()
+    }
+    $begin = Get-Date
     $p = Start-Process $program -ArgumentList $arguments -NoNewWindow -PassThru -RedirectStandardInput "$work\empty.txt" -RedirectStandardOutput "$base.console.txt" -RedirectStandardError "$base.errors.txt"
     # Not -Wait: that would also wait for Notepad, which the scanner opens.
     if (-not $p.WaitForExit(180000)) {
       $p.Kill()
       throw 'no end after 3 minutes'
     }
-    if (Test-Path $report) { Copy-Item $report "$base.txt" }
+    $new = Get-ChildItem $reports | Where-Object { $_.LastWriteTime -ge $begin -and $held -notcontains $_.Name } | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($new) {
+      Copy-Item $new.FullName "$base.txt"
+      Set-Content "$base.name.txt" $new.Name
+    }
   }
   catch { Set-Content "$base.problem.txt" "$_" }
+  finally { foreach ($handle in $handles) { $handle.Close() } }
+  if ($held) {
+    $changed = @($held | Where-Object { (Get-Content (Join-Path $desktop $_) -Raw -ErrorAction SilentlyContinue) -ne 'OLD REPORT' })
+    Set-Content "$base.held.txt" "$($held.Count) held, $($changed.Count) changed"
+  }
 }
 
 function ScanAll {
@@ -54,6 +73,12 @@ function ScanAll {
   $env:PSExecutionPolicyPreference = $null
   try {
     Set-Content "$work\$As-rule.txt" (powershell -NoProfile -Command 'Get-ExecutionPolicy')
+
+    # The report of an earlier scan is still open somewhere. These two come first, before a Notepad can disturb them:
+    # when all names are blocked, the scanner has nothing to open.
+    $names = @('packetcheck-report.txt') + (2..9 | ForEach-Object { "packetcheck-report-$_.txt" })
+    Scan 'blocked' 'powershell' "-ExecutionPolicy Bypass -File `"$scanner`"" $names
+    Scan 'held' 'powershell' "-ExecutionPolicy Bypass -File `"$scanner`"" $names[0]
 
     # As on the site: the downloaded file, and the short line for an open window (here from the file, not from the site).
     Scan 'file' 'powershell' "-ExecutionPolicy Bypass -File `"$scanner`""

@@ -206,16 +206,22 @@ else {
 
 $desktop = [Environment]::GetFolderPath('Desktop')
 if (-not $desktop) { $desktop = $env:TEMP }
-$file = Join-Path $desktop 'packetcheck-report.txt'
-$out | Set-Content -Path $file -Encoding UTF8
+# Another program can still hold the report of the last scan. Then take the next name, and never open the old one.
+$saved = $false
+foreach ($n in @('') + (2..9 | ForEach-Object { "-$_" })) {
+  $file = Join-Path $desktop "packetcheck-report$n.txt"
+  try { $out | Set-Content -Path $file -Encoding UTF8 -ErrorAction Stop; $saved = $true; break } catch { }
+}
 $copied = $false
-try { $out -join "`r`n" | Set-Clipboard; $copied = $true } catch { }
+try { $out -join "`r`n" | Set-Clipboard -ErrorAction Stop; $copied = $true } catch { }
 # Open the saved file too (default text editor), so it is on screen if the paste is needed again.
-try { Start-Process -FilePath $file } catch { }
+if ($saved) { try { Start-Process -FilePath $file } catch { } }
 
 Write-Host ''
-Write-Host "  Report saved to: $file" -ForegroundColor Gray
+if ($saved) { Write-Host "  Report saved to: $file" -ForegroundColor Gray }
+else { Write-Host '  The report could not be saved on the Desktop.' -ForegroundColor Yellow }
 if ($copied) { Write-Host '  Log copied. Paste it on packetcheck.net' -ForegroundColor Green }
-else { Write-Host '  Open the file above, copy everything in it, and paste it on packetcheck.net' -ForegroundColor Green }
+elseif ($saved) { Write-Host '  Open the file above, copy everything in it, and paste it on packetcheck.net' -ForegroundColor Green }
+else { Write-Host '  It could not be copied either. Close other programs and run the scan again.' -ForegroundColor Yellow }
 Write-Host '  (Paste it at https://packetcheck.net/#check for the full free read.)' -ForegroundColor Gray
 Write-Host ''

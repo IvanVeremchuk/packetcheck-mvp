@@ -6,8 +6,11 @@ import { analyze } from "./analyze.ts";
 import { verdictText } from "./verdict.ts";
 
 // The version of packetcheck-scan.ps1 that this test is about.
-const SHA256 = "7d1ef9083914bcfd196c4e6e316a7db8dea8109e070f748e6fde65a6068c55d4";
-const RUNS = { file: "downloaded file, Windows PowerShell 5.1", line: "short line, Windows PowerShell 5.1", "old-way": "old way, Windows PowerShell 5.1", ps7: "downloaded file, PowerShell 7" };
+const SHA256 = "392a4041cd436bc080b28c3f6e2bfb2039f413650ae32ecee77497bb7d16e5c3";
+const RUNS = {
+  blocked: "all names are held open, Windows PowerShell 5.1", held: "the old report is held open, Windows PowerShell 5.1",
+  file: "downloaded file, Windows PowerShell 5.1", line: "short line, Windows PowerShell 5.1", "old-way": "old way, Windows PowerShell 5.1", ps7: "downloaded file, PowerShell 7",
+};
 
 const folder = process.argv[2];
 const get = (name) => (existsSync(join(folder, name)) ? readFileSync(join(folder, name), "utf8").replace(/\0/g, "").replace(/^[\uFEFF\uFFFD]+/, "") : undefined);
@@ -62,10 +65,21 @@ for (const as of ["admin", "user"]) {
     say(!errors || onlyProgress || (onlyProfile ? null : false), onlyProfile ? "red text, but only about a start file of this machine" : "the window has no red error text");
     if (errors && !onlyProgress) console.log(errors.split("\n").slice(0, 15).join("\n"));
     const steps = [1, 2, 3, 4, 5, 6].filter((n) => consoleText.includes(`[${n}/6]`)).length;
-    say(steps === 6 && /Done in [\d.,]+ s\./.test(consoleText) && consoleText.includes("Report saved to:"), `the window shows all steps (${steps} of 6), "Done in" and "Report saved to"`);
+    say(steps === 6 && /Done in [\d.,]+ s\./.test(consoleText), `the window shows all steps (${steps} of 6) and "Done in"`);
 
     const text = get(`${as}-${run}.txt`);
-    say(text !== undefined, "the report is on the Desktop");
+    if (run === "held") say(get(`${as}-held.held.txt`)?.trim() === "1 held, 0 changed", "the old report is unchanged");
+    if (run === "blocked") {
+      say(get(`${as}-blocked.held.txt`)?.trim() === "9 held, 0 changed", "all 9 old reports are unchanged");
+      say(text === undefined && !consoleText.includes("Report saved to:") && consoleText.includes("The report could not be saved"), "nothing is saved, and the window says so");
+      say(!/Open the file above/.test(consoleText), "the window does not send people to a file that is not there");
+      continue;
+    }
+    say(text !== undefined, "a new report is on the Desktop");
+    const name = get(`${as}-${run}.name.txt`)?.trim();
+    // A long path can go over two lines in the window.
+    say(!!name && consoleText.replace(/\s/g, "").includes(`\\${name}`), `the window names the new file${/^packetcheck-report(-\d)?\.txt$/.test(name) ? ` (${name})` : ""}`);
+    if (run === "held") say(name === "packetcheck-report-2.txt", "it has the next name");
     if (text === undefined) continue;
     const rows = text.split(/\r?\n/).filter(Boolean).map((line) => line.split("\t"));
     const of = (kind, key) => rows.filter((row) => row[0] === kind && (!key || row[1] === key));
