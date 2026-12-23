@@ -14,7 +14,7 @@ export const SIGNED_OUT = "Your sign-in has ended. Sign in again to go on.";
 export const CONNECTION_LOST =
   "The connection was lost before the answer arrived. The check may have been used. Press Try again to ask for its answer: that never uses another check.";
 export const NO_ANSWER =
-  "There is no answer for that check any more. It may have been used: look at the number of checks left. You can start a new check, which uses 1.";
+  "There is no answer for that check any more. It may have been used: look at the number of checks left.";
 export const TRY_AGAIN = "Try again";
 export const START_NEW = "Start a new check (uses\u00a01)";
 
@@ -40,30 +40,9 @@ export const TIMES = {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/**
- * The checks that were sent and have no answer yet, one for each kind: the number and the time of the press.
- * As long as a check is open, a press only asks for its answer. Kept for this tab, so it survives a reload.
- */
+/** The checks that were sent and have no answer yet, one for each kind: the number and the time of the press. */
 export type OpenChecks = { [path: string]: { number: string; at: number } | undefined };
 const OPEN_KEY = "pc-open-checks";
-let inMemory: OpenChecks = {}; // for browsers without storage
-
-export function openChecks(): OpenChecks {
-  try {
-    return JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? "{}");
-  } catch {
-    return inMemory;
-  }
-}
-
-function setOpen(path: string, check: OpenChecks[string]) {
-  inMemory = { ...openChecks(), [path]: check };
-  try {
-    sessionStorage.setItem(OPEN_KEY, JSON.stringify(inMemory));
-  } catch {
-    // no storage
-  }
-}
 
 const randomNumber = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -72,6 +51,38 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
   const t = { ...TIMES, ...times };
   let answeredAt = -Infinity;
   let running: Promise<boolean> | null = null;
+  // Read from the tab's storage once, so that open checks survive a reload. After that this page's own memory
+  // counts: some browsers read the storage but do not write it.
+  let checks: OpenChecks | null = null;
+  let stored = true;
+
+  const save = () => {
+    try {
+      sessionStorage.setItem(OPEN_KEY, JSON.stringify(checks));
+      stored = true;
+    } catch {
+      stored = false;
+    }
+  };
+
+  /** As long as a check is open, a press only asks for its answer. */
+  function openChecks(): OpenChecks {
+    if (!checks) {
+      try {
+        checks = JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? "{}");
+      } catch {
+        // no storage
+      }
+      checks ??= {};
+      save();
+    }
+    return checks;
+  }
+
+  const setOpen = (path: string, check: OpenChecks[string]) => {
+    checks = { ...openChecks(), [path]: check };
+    save();
+  };
 
   const isAwake = () => Date.now() - answeredAt < t.awake;
 
@@ -117,6 +128,13 @@ export function createBackend(url: string, times: Partial<typeof TIMES> = {}) {
   }
 
   return {
+    openChecks,
+    /** False when a reload forgets the open checks. Then nobody knows if a check is still open. */
+    remembers() {
+      openChecks();
+      return stored;
+    },
+
     /** Starts the backend early, so it is ready when the visitor asks for a check. Says nothing if it fails. */
     wake() {
       if (!isAwake()) void knock();

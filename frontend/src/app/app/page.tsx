@@ -12,7 +12,7 @@ import {
   type AddressCount, type Lookups,
 } from "@/lib/checks";
 import {
-  backend, CheckError, CONNECTION_LOST, LeftPage, NO_ANSWER, openChecks, TRY_AGAIN, WAITING_TEXT, type OpenChecks, type Waiting,
+  backend, CheckError, CONNECTION_LOST, LeftPage, NO_ANSWER, START_NEW, TRY_AGAIN, WAITING_TEXT, type OpenChecks, type Waiting,
 } from "@/lib/backend";
 import { checksLeft, countAgain, type ChecksLeft } from "@/lib/credits";
 import { reportCount, scoreMeaning } from "@/lib/scan/reputation";
@@ -111,6 +111,8 @@ export default function AppPage() {
   useEffect(() => stopCounting, [stopCounting]);
   // Checks without an answer. As long as there is one, the button only asks for that answer.
   const [open, setOpen] = useState<OpenChecks>({});
+  // In a browser that forgets open checks on a reload, the button always says that it uses a check.
+  const [forgets, setForgets] = useState(false);
   const showProblem = useCallback((error: unknown, show: (failed: Failure) => void) => {
     const failed = error instanceof CheckError ? error : new Error("Unexpected error");
     show(failed);
@@ -142,7 +144,8 @@ export default function AppPage() {
     // so a reload or a later visit never starts a check.
     const url = new URL(window.location.href);
     const ask = url.searchParams.get("ask") === "1";
-    setOpen(openChecks());
+    setOpen(backend.openChecks());
+    setForgets(!backend.remembers());
     if (ask) {
       url.searchParams.delete("ask");
       window.history.replaceState(null, "", url);
@@ -153,7 +156,7 @@ export default function AppPage() {
         // One-time handoff from the landing page; sessionStorage only exists after hydration.
         setReport(pending);
         sessionStorage.removeItem(REPORT_KEY);
-        if (ask && !openChecks()["/scan"]) setAutoAsk(true);
+        if (ask && !backend.openChecks()["/scan"]) setAutoAsk(true);
       }
     } catch {
       // storage unavailable
@@ -174,7 +177,7 @@ export default function AppPage() {
     try {
       posthog.capture("scan_ai_started", { local_verdict: local.verdict, findings: local.findings.length });
       const condensed = condenseForAI(report);
-      if (!openChecks()["/scan"]) setSent(condensed);
+      if (!backend.openChecks()["/scan"]) setSent(condensed);
       const answer = await backend.check("/scan", {
         report_text: condensed.text,
         report_cut: condensed.cut,
@@ -195,7 +198,7 @@ export default function AppPage() {
       showProblem(error, setScanError);
       posthog.capture("scan_ai_failed", { message: String(error) });
     } finally {
-      setOpen(openChecks());
+      setOpen(backend.openChecks());
       inFlight.current = false;
       setAsking(false);
     }
@@ -256,14 +259,15 @@ export default function AppPage() {
       showProblem(error, setLogError);
       posthog.capture("analysis_failed", { message: String(error) });
     } finally {
-      setOpen(openChecks());
+      setOpen(backend.openChecks());
       setLoading(false);
     }
   };
 
   const reportCut = Boolean(opinion?.report_cut ?? sent?.cut);
   const lookups = opinion?.lookups ? lookupSummary(opinion.lookups, reportCut) : null;
-  const outOfChecks = monthlyLeft <= 0 && credits <= 0;
+  const buyMore =
+    monthlyLeft <= 0 && credits <= 0 ? <SubscribeButton kind="pack" label="Buy 10 checks for $3" className="pc-btn" /> : null;
 
   const [portalBusy, setPortalBusy] = useState(false);
   const openBillingPortal = async () => {
@@ -348,11 +352,9 @@ export default function AppPage() {
                 placeholder={"Paste packetcheck-report.txt here.\nNo report yet? Download the scanner from the home page."}
               />
               <div className="pc-app__actions">
-                {outOfChecks && !open["/scan"] ? (
-                  <SubscribeButton kind="pack" label="Buy 10 checks for $3" className="pc-btn" />
-                ) : (
+                {buyMore && !open["/scan"] ? buyMore : (
                   <button type="button" className="pc-btn" onClick={askAI} disabled={asking || (local.verdict === "empty" && !open["/scan"])}>
-                    {asking ? (waiting ? "Starting the checker…" : "Asking the AI…") : open["/scan"] ? TRY_AGAIN : scanError?.button ?? "Get the AI second opinion"}
+                    {asking ? (waiting ? "Starting the checker…" : "Asking the AI…") : open["/scan"] ? TRY_AGAIN : scanError?.button ?? (forgets ? START_NEW : "Get the AI second opinion")}
                   </button>
                 )}
                 {asking && waiting ? <WaitingNote waiting={waiting} /> : null}
@@ -451,9 +453,9 @@ export default function AppPage() {
                   <Link href={`/sign-in?redirect_url=${encodeURIComponent("/app?tab=logs")}`} className="pc-btn">
                     Sign in to check this log
                   </Link>
-                ) : (
+                ) : buyMore && !open["/analyze"] ? buyMore : (
                   <button type="button" className="pc-btn" onClick={handleAnalyze} disabled={loading || !isSignedIn}>
-                    {loading ? (waiting ? "Starting the checker…" : "Checking addresses…") : open["/analyze"] ? TRY_AGAIN : logError?.button ?? "Check the IPs in this log"}
+                    {loading ? (waiting ? "Starting the checker…" : "Checking addresses…") : open["/analyze"] ? TRY_AGAIN : logError?.button ?? (forgets ? START_NEW : "Check the IPs in this log")}
                   </button>
                 )}
                 {loading && waiting ? <WaitingNote waiting={waiting} /> : null}

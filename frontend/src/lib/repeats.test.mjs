@@ -1,13 +1,23 @@
 // Lost answers: what is sent again, and the "checks left" line. Nothing here uses the network.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CONNECTION_LOST, createBackend, LeftPage, openChecks, SIGNED_OUT, START_NEW, TRY_AGAIN } from "./backend.ts";
+import { CONNECTION_LOST, createBackend, LeftPage, NO_ANSWER, SIGNED_OUT, START_NEW, TRY_AGAIN } from "./backend.ts";
 import { checksLeft, countAgain } from "./credits.ts";
 
 const stored = new Map(); // this tab's storage
+let storage = "works"; // or "read only" or "none"
 Object.defineProperty(globalThis, "sessionStorage", {
   configurable: true,
-  value: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+  value: {
+    getItem(key) {
+      if (storage === "none") throw new Error("no storage");
+      return stored.get(key) ?? null;
+    },
+    setItem(key, value) {
+      if (storage !== "works") throw new Error("not written");
+      stored.set(key, value);
+    },
+  },
 });
 const SCAN = "/scan", LOG = "/analyze";
 const other = (path) => (path === SCAN ? LOG : SCAN);
@@ -38,6 +48,7 @@ function world() {
     const body = JSON.parse(options.body);
     sent.push({ path, ...body });
     if (now.trouble === "never arrived") throw new TypeError("cut");
+    if (now.trouble === "still running") return reply(425, { detail: "still running" });
     if (now.trouble === "refused") return reply(401, { detail: "expired" });
     if (now.trouble === "host error") return reply(502, "<html>");
     const result = answer(path, body);
@@ -56,7 +67,7 @@ function world() {
     const token = async () => (now.trouble === "signed out" ? null : "token");
     const body = path === SCAN ? { report_text: "PRIVATE" } : { log_text: "PRIVATE" };
     const result = await backend.check(path, body, token, () => {}, now.page.signal).catch((error) => error);
-    button[path] = openChecks()[path] ? TRY_AGAIN : result instanceof Error ? result.button : "answered";
+    button[path] = backend.openChecks()[path] ? TRY_AGAIN : result instanceof Error ? result.button : "answered";
     return result;
   };
   const during = async (trouble, path) => {
@@ -67,7 +78,8 @@ function world() {
     if (trouble === "asleep") load();
     return result;
   };
-  return { now, kept, sent, charged, button, press, during, load };
+  const open = () => backend.openChecks(), remembers = () => backend.remembers();
+  return { open, remembers, now, kept, sent, charged, button, press, during, load };
 }
 
 /** What can happen before the visitor presses "Try again" once more. */
@@ -92,7 +104,7 @@ test("no way leads to a second charge without a press on a button that says so",
     stored.clear();
     const w = world(), story = `${path}, ${[loss, ...way].join(" > ")}`;
     await w.during(loss, path);
-    const number = openChecks()[path]?.number;
+    const number = w.open()[path]?.number;
     assert.ok(number, story);
     for (const event of [...way, "nothing"]) if (w.button[path] === TRY_AGAIN) await EVENTS[event](w, path);
 
@@ -121,7 +133,7 @@ test("without trouble every press is a new check, and nothing private is stored"
   assert.match(w.sent[0].check_id, /^[0-9a-f]{32}$/);
   assert.ok(w.sent.every((request) => !request.repeat));
   assert.equal((await w.during("answer lost", SCAN)).message, CONNECTION_LOST);
-  assert.deepEqual(Object.keys(openChecks()[SCAN]).sort(), ["at", "number"]);
+  assert.deepEqual(Object.keys(w.open()[SCAN]).sort(), ["at", "number"]);
   assert.ok(!JSON.stringify([...stored]).includes("PRIVATE"));
 });
 
@@ -129,13 +141,51 @@ test("an ended sign-in and a page that is left are told apart", async () => {
   stored.clear();
   const w = world();
   assert.equal((await w.during("signed out", SCAN)).message, SIGNED_OUT);
-  assert.equal(openChecks()[SCAN], undefined); // nothing was sent
+  assert.equal(w.open()[SCAN], undefined); // nothing was sent
   w.now.trouble = "asleep";
   const waiting = w.press(SCAN);
   w.now.page.abort();
   assert.ok((await waiting) instanceof LeftPage);
   assert.equal(w.sent.length, 0);
 });
+
+test("a check that still runs stays open: the visitor can ask again, and that uses nothing", async () => {
+  for (const path of [SCAN, LOG]) {
+    stored.clear();
+    const w = world();
+    await w.during("answer lost", path);
+    const number = w.open()[path].number;
+    for (let n = 0; n < 2; n++) assert.equal((await w.during("still running", path)).message, "still running");
+    assert.equal(w.button[path], TRY_AGAIN);
+    assert.equal(w.open()[path].number, number);
+    await w.press(path);
+    assert.deepEqual([w.button[path], w.charged[path]], ["answered", 1]);
+  }
+});
+
+test("a browser that does not write the storage: safe in the page, and a reload is not hidden", async () => {
+  // "asleep" needs a second backend here, which is a reload for these browsers.
+  const names = Object.keys(EVENTS).filter((name) => !["the page is loaded again", "asleep"].includes(name));
+  try {
+    for (storage of ["read only", "none"]) for (const old of ["", '{"/other":{"number":"old","at":1}}'])
+      for (const path of [SCAN, LOG]) for (const loss of LOSSES) for (const way of [[], ...names.map((a) => [a]), ...names.flatMap((a) => names.map((b) => [a, b]))]) {
+        stored.clear();
+        if (old) stored.set("pc-open-checks", old);
+        const w = world(), story = `${storage}, ${path}, ${[loss, ...way].join(" > ")}`;
+        assert.equal(w.remembers(), false, story); // the page then says "uses 1" on its button
+        await w.during(loss, path);
+        for (const event of [...way, "nothing"]) if (w.button[path] === TRY_AGAIN) await EVENTS[event](w, path);
+        assert.ok(["answered", START_NEW].includes(w.button[path]), `${story}: ends with "${w.button[path]}"`);
+        assert.ok(w.charged[path] <= 1, `${story}: charged ${w.charged[path]} times`);
+      }
+  } finally {
+    storage = "works";
+  }
+  assert.equal(world().remembers(), true);
+});
+
+test("the note about a lost answer offers nothing: with no checks left there is no new check", () =>
+  assert.doesNotMatch(NO_ANSWER, /new check|start/i));
 
 // ---- the "checks left" line
 

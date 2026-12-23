@@ -180,6 +180,13 @@ def test_asking_again_never_runs_or_charges_anything(clerk, client, runs, monkey
     assert not main._running_checks
 
 
+@both
+def test_a_repeat_without_a_number_runs_nothing(clerk, client, runs, path):
+    account = dict(clerk.metadata)
+    assert client.post(path, json={**BODIES[path], "repeat": True}).status_code == 404
+    assert (clerk.metadata, runs, clerk.writes) == (account, [], 0)
+
+
 def test_many_answers_use_one_thread_and_stay_under_the_limit(clerk, client, monkeypatch):
     monkeypatch.setattr(repeats, "MAX_KEPT", 20)
     threads = threading.active_count()
