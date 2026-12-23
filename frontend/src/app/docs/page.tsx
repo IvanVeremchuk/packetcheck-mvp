@@ -1,4 +1,5 @@
 import "../landing.css";
+import Breakable from "@/components/landing/Breakable";
 import { Footer, SiteHeader } from "@/components/landing/Chrome";
 import { SCANNERS } from "@/lib/scan/scanners";
 import { CHARGE_RULE, IPV4_ONLY, MAX_ADDRESSES, MAX_EXPLANATIONS } from "@/lib/checks";
@@ -53,9 +54,9 @@ export default function DocsPage() {
                   <strong>{s.label}</strong>
                   <a className="pc-launcher__dl" href={`/scan/${s.file}`} download>{s.file}</a>
                   <span className="ui-muted">Then {s.where.charAt(0).toLowerCase() + s.where.slice(1)}</span>
-                  <pre><code>{s.run}</code></pre>
+                  <pre><code><Breakable text={s.run} /></code></pre>
                   <span className="ui-muted">Or in one line, without saving the file:</span>
-                  <pre><code>{s.oneLiner}</code></pre>
+                  <pre><code><Breakable text={s.oneLiner} /></code></pre>
                 </div>
               );
             })}

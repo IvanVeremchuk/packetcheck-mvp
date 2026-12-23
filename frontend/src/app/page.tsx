@@ -123,7 +123,7 @@ export default function Home() {
               <figure className="pc-example">
                 <figcaption>{NOT_YOURS}</figcaption>
                 <div data-ui className="pc-verdict">
-                  <span className="ui-pill ui-pill--high" style={{ width: "fit-content" }}><span className="ui-dot" />Alert</span>
+                  <span className="ui-pill ui-pill--high" style={{ width: "fit-content" }}><span className="ui-dot" />High</span>
                   <strong>svcupd.exe is talking to a known attack server</strong>
                   <span className="ui-muted">
                     45.137.21.9 has an abuse score of 100 and is reached on port 4444, a backdoor default. The

@@ -295,7 +295,7 @@ export default function AppPage() {
               {counting ? " · looking if the lost check was counted…" : ""}
               {plan === "pro" ? (
                 <>
-                  {" · "}
+                  <span className="pc-app__sep">{" · "}</span>
                   <button type="button" className="pc-link pc-app__billing" onClick={openBillingPortal} disabled={portalBusy}>
                     {portalBusy ? "Opening…" : "Manage billing"}
                   </button>
@@ -326,7 +326,7 @@ export default function AppPage() {
           <div className="pc-app__grid ph-no-capture" key="scan" data-tab="scan">
             <section className="pc-app__in" aria-labelledby="report-label">
               <div className="pc-app__label">
-                <label id="report-label" htmlFor="report">Scanner report or netstat / ss / lsof output</label>
+                <label id="report-label" htmlFor="report">Your report</label>
                 <label className="pc-link pc-app__file">
                   Open file
                   <input type="file" accept=".txt,.log" onChange={(e) => readFile(e, setReport)} />
@@ -344,7 +344,7 @@ export default function AppPage() {
               />
               <div className="pc-app__actions">
                 {buyMore && !open["/scan"] ? buyMore : (
-                  <button type="button" className="pc-btn" onClick={askAI} disabled={asking || (local.verdict === "empty" && !open["/scan"])}>
+                  <button type="button" className={opinion ? "pc-btn pc-btn--quiet" : "pc-btn"} onClick={askAI} disabled={asking || (local.verdict === "empty" && !open["/scan"])}>
                     {asking ? (waiting ? "Starting the checker…" : "Asking the AI…") : open["/scan"] ? TRY_AGAIN : scanError?.button ?? (forgets ? START_NEW : "Get the AI second opinion")}
                   </button>
                 )}
@@ -362,6 +362,13 @@ export default function AppPage() {
                     <p>{opinion.summary}</p>
                   </div>
                   {opinion.askedAt ? <p className="pc-app__hint">This is the answer to your check from {time(opinion.askedAt)}.</p> : null}
+                  {/* What to do comes right after the verdict; the details follow. */}
+                  {opinion.next_steps.length > 0 ? (
+                    <div className="pc-opinion__steps">
+                      <strong>Next steps</strong>
+                      <ol>{opinion.next_steps.map((s) => <li key={s}>{s}</li>)}</ol>
+                    </div>
+                  ) : null}
                   {reportCut ? (
                     <p className="pc-app__partial" style={{ margin: 0 }}>{cutSummary(sent ?? { readLines: 0, totalLines: 0 })}</p>
                   ) : null}
@@ -383,12 +390,6 @@ export default function AppPage() {
                       </li>
                     ))}
                   </ul>
-                  {opinion.next_steps.length > 0 ? (
-                    <div className="pc-opinion__steps">
-                      <strong>Next steps</strong>
-                      <ol>{opinion.next_steps.map((s) => <li key={s}>{s}</li>)}</ol>
-                    </div>
-                  ) : null}
                   {opinion.ip_reputation.length > 0 ? (
                     <table className="pc-ip">
                       <caption>Internet addresses checked on AbuseIPDB (IPv4 only, at most {MAX_ADDRESSES} per report)</caption>
@@ -418,6 +419,7 @@ export default function AppPage() {
               ) : (
                 <div data-ui style={{ border: 0, background: "transparent" }}>
                   <ScanResultView result={local} />
+                  {local.verdict === "empty" ? <Link href="/#scan" className="pc-link pc-app__more">No report yet? Get the free scanner</Link> : null}
                 </div>
               )}
             </section>

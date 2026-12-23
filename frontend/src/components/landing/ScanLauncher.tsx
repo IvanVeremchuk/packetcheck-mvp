@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import posthog from "posthog-js";
 import { SCANNERS, type OS } from "@/lib/scan/scanners";
+import Breakable from "./Breakable";
 
 export function detectOS(): OS {
   if (typeof navigator === "undefined") return "windows";
@@ -104,7 +105,7 @@ export default function ScanLauncher() {
         <li>
           <span className="ui-muted">2. {s.where}</span>
           <div className="ui-cmd">
-            <code>{s.run}</code>
+            <code><Breakable text={s.run} /></code>
             <CopyButton text={s.run} onCopied={() => posthog.capture("command_copied", { os })} />
           </div>
         </li>

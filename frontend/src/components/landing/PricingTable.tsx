@@ -49,7 +49,8 @@ const PLANS = PAYMENTS_OPEN ? ALL_PLANS : ALL_PLANS.filter((plan) => plan.id ===
 
 function Action({ plan }: { plan: Plan }) {
   if (plan.id === "free") {
-    return <Link href="/#scan" className="pc-btn pc-btn--quiet">Run the free scan</Link>;
+    // With one plan this is the only action of the sheet, so it is the green one.
+    return <Link href="/#scan" className={PLANS.length === 1 ? "pc-btn" : "pc-btn pc-btn--quiet"}>Run the free scan</Link>;
   }
   if (plan.id === "pack") {
     return <SubscribeButton kind="pack" label="Buy 10 checks" className="pc-btn" />;

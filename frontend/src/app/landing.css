@@ -1,6 +1,7 @@
 /* PacketCheck, all pages. One face (Atkinson Hyperlegible Next), paper and ink, one green for actions.
    Colour inside a result means "this is about your computer": examples are always grey.
-   Red is kept for a real finding. Motion: transform and opacity only, 280 ms at most, off for reduced motion. */
+   Red is kept for a high finding, amber for a finding to check, the green tint for "all clear".
+   Notes, limits, help and errors are neutral: they are not findings. Motion: transform and opacity only, 280 ms at most, off for reduced motion. */
 .pc {
   --paper: #f3f2ee;
   --card: #ffffff;
@@ -10,7 +11,6 @@
   --accent: #0f6b46;
   --accent-hover: #0b5537;
   --accent-ink: #ffffff;
-  --tint: #dfeee5;
   --stage: #15181b;
   --stage-2: #24282c;
   --on-stage: #f3f2ee;
@@ -101,7 +101,7 @@
 .pc-mark svg { width: 30px; height: 30px; flex: none; }
 .pc-top nav { display: flex; align-items: center; gap: 4px; }
 .pc-top nav a, .pc-signin, .pc-top__account a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; font: inherit; font-size: 1.0625rem; font-weight: 500; color: var(--ink); text-decoration: none; white-space: nowrap; background: none; border: 0; cursor: pointer; transition: background-color var(--dur-fast) ease; }
-.pc-top nav a[aria-current="page"] { background: var(--sunk); }
+.pc-top nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 8px; }
 .pc-top__account { display: flex; align-items: center; gap: 8px; }
 /* The account picture of the sign-in service is small; the area that takes the tap is not. */
 .pc-top__account .cl-userButtonTrigger { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
@@ -127,7 +127,7 @@
 .pc-hero__tool { grid-column: 2; grid-row: 1 / span 2; }
 
 /* What to do first, for someone who has just let a caller in. */
-.pc-aid { grid-column: 1; background: var(--tint); border-radius: var(--r-xl); padding: clamp(20px, 2.4vw, 28px); display: grid; gap: 12px; }
+.pc-aid { grid-column: 1; background: var(--card); border-radius: var(--r-xl); padding: clamp(20px, 2.4vw, 28px); display: grid; gap: 12px; }
 .pc .pc-aid h2 { font-size: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem); letter-spacing: -0.02em; line-height: 1.15; }
 .pc-aid ol { margin: 0; padding: 0; list-style: none; counter-reset: aid; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; font-size: 1.0625rem; line-height: 1.4; }
 .pc-aid li { counter-increment: aid; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
@@ -147,7 +147,7 @@
 .ui-tab { position: relative; flex: 1 1 0; min-width: 0; min-height: 44px; border: 0; background: transparent; padding: 0 14px; border-radius: 999px; font: inherit; font-size: 1rem; font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap; transition: color var(--dur-fast) ease; }
 .ui-tab[aria-selected="true"] { color: var(--ink); font-weight: 700; }
 .ui-cmd { display: flex; align-items: stretch; gap: 6px; padding: 6px; border-radius: var(--r-m); background: var(--sunk); }
-.ui-cmd code { flex: 1; min-width: 0; align-self: center; padding: 6px 8px; font-size: 0.875rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ui-cmd code { flex: 1; min-width: 0; align-self: center; padding: 6px 8px; font-size: 0.875rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: break-word; }
 .ui-cmd button { flex: none; min-width: 84px; min-height: 44px; border: 0; border-radius: 6px; background: var(--card); padding: 0 14px; font: inherit; font-size: 0.9375rem; font-weight: 700; color: var(--ink); cursor: pointer; transition: transform var(--dur-fast) var(--ease-out); }
 .ui-cmd button:active { transform: scale(0.97); }
 .ui-pill { display: inline-flex; align-items: center; gap: 7px; padding: 3px 11px; border-radius: 999px; font-size: 0.875rem; font-weight: 700; white-space: nowrap; }
@@ -166,6 +166,10 @@
 .pc-example > figcaption { padding: 6px 12px 12px; font-size: var(--step-small); font-weight: 700; }
 .pc-example .ui-pill, [data-example] .ui-pill { background: var(--sunk); color: var(--ink); }
 .pc-example .ui-dot, [data-example] .ui-dot { background: var(--muted); }
+.pc-example .ui-pill--ok .ui-dot { background: #c9c7c0; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.pc-example .ui-pill--medium .ui-dot { background: #84878b; }
+.pc-example .ui-pill--high .ui-dot { background: var(--ink); }
+.pc-example li code { white-space: nowrap; }
 
 .pc-launcher { padding: clamp(20px, 2.2vw, 28px); display: grid; gap: 18px; border-radius: var(--r-xl); scroll-margin-top: 96px; }
 .pc-launcher__head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
@@ -174,7 +178,7 @@
 .pc-launcher__steps li { display: grid; gap: 8px; }
 .pc-launcher__dl { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 20px; border-radius: 999px; background: var(--ink); color: var(--paper); text-decoration: none; font-weight: 700; font-size: 1rem; width: fit-content; max-width: 100%; overflow-wrap: anywhere; transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) ease; }
 .pc-launcher__dl:active { transform: scale(0.97); }
-.pc-launcher__phone { padding: 14px 16px; border-radius: var(--r-m); background: var(--medium-bg); display: grid; gap: 4px; }
+.pc-launcher__phone { padding: 14px 16px; border-radius: var(--r-m); background: var(--paper); display: grid; gap: 4px; }
 .pc-launcher__phone a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .pc-launcher__self { margin: 0 -8px -8px; padding: 14px 16px; border-radius: var(--r-l); background: var(--paper); display: grid; gap: 8px; }
 .pc-launcher__conn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; }
@@ -287,8 +291,8 @@
 .pc-ptable .pc-plan { display: block; font-size: 1.1875rem; font-weight: 700; }
 .pc-ptable .pc-price { display: block; font-size: clamp(2rem, 1.2rem + 2.4vw, 3.25rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .pc-ptable .pc-period { font-size: 1.0625rem; font-weight: 400; letter-spacing: 0; color: var(--muted); }
-.pc-ptable .is-pick { background: var(--tint); }
-.pc-ptable tbody .is-pick { border-top-color: #c3dccd; }
+.pc-ptable .is-pick { background: var(--paper); }
+.pc-ptable tbody .is-pick { border-top-color: var(--line); }
 .pc-ptable thead .is-pick { border-radius: var(--r-l) var(--r-l) 0 0; }
 .pc-ptable tfoot .is-pick { border-radius: 0 0 var(--r-l) var(--r-l); }
 .pc-ptable tfoot td, .pc-ptable tfoot th { padding-top: 12px; padding-bottom: 24px; }
@@ -299,7 +303,7 @@
   /* One plan: the sheet on the left, the note about it on the right, so the page is not empty on one side. */
   .pc-section:has(> .pc-pricing--single) { display: grid; grid-template-columns: minmax(0, 760px) minmax(0, 1fr); column-gap: clamp(16px, 2.4vw, 32px); align-items: start; }
   .pc-section:has(> .pc-pricing--single) > .pc-section__head { grid-column: 1 / -1; }
-  .pc .pc-section:has(> .pc-pricing--single) > .pc-pricing__why { margin-top: 0; max-width: none; padding: clamp(20px, 2.4vw, 32px); background: var(--tint); border-radius: var(--r-xl); color: var(--ink); font-size: var(--step-lead); line-height: 1.35; }
+  .pc .pc-section:has(> .pc-pricing--single) > .pc-pricing__why { margin-top: 0; max-width: none; padding: clamp(20px, 2.4vw, 32px); background: var(--card); border-radius: var(--r-xl); color: var(--ink); font-size: var(--step-lead); line-height: 1.35; }
 }
 .pc-pricingpage .pc-section { padding-top: clamp(16px, 3vw, 40px); }
 
@@ -329,6 +333,7 @@
 .pc-band img { display: block; width: 100%; height: auto; aspect-ratio: 1126 / 719; object-fit: cover; filter: grayscale(1) contrast(1.05); border-radius: var(--r-l); }
 .pc-band figcaption { margin-top: 12px; font-size: var(--step-small); color: var(--on-stage-muted); }
 .pc-foot { background: var(--stage); color: var(--on-stage); margin-top: var(--gap); }
+.pc-band + .pc-foot, main:has(> .pc-band:last-child) ~ .pc-foot { margin-top: 0; }
 .pc > main:has(> .pc-band:last-child) + .pc-foot { margin-top: 0; }
 .pc-foot__in { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 24px clamp(32px, 5vw, 72px); padding-block: clamp(40px, 5vw, 72px) 32px; }
 .pc > main:has(> .pc-band:last-child) + .pc-foot .pc-foot__in { padding-top: 8px; }
@@ -339,10 +344,10 @@
 .pc-foot__right a { display: inline-flex; align-items: center; min-height: 44px; color: var(--on-stage); text-underline-offset: 4px; }
 @media (hover: hover) and (pointer: fine) { .pc-foot nav a:hover { background: var(--stage-2); } }
 
-/* notes inside the app and the checker. A problem with a check is not a finding, so it is never red. */
+/* notes inside the app and the checker. A limit or a problem with a check is not a finding, so it has no finding colour. */
 .pc-app__partial, .pc-app__error, .pc-app__notice { padding: 14px 18px; border-radius: var(--r-m); font-size: 1rem; line-height: 1.45; }
-.pc-app__partial { background: var(--medium-bg); color: var(--ink); margin-bottom: 12px; }
-.pc-app__error { background: var(--ink); color: var(--paper); }
+.pc-app__partial { background: var(--sunk); color: var(--ink); margin-bottom: 12px; }
+.pc-app__error { background: var(--sunk); color: var(--ink); font-weight: 700; }
 .pc-app__notice { background: var(--ok-bg); color: var(--ink); margin-bottom: 24px; font-weight: 700; }
 .pc-app__hint { font-size: var(--step-small); color: var(--muted); }
 
@@ -383,13 +388,14 @@
 }
 .pc-launcher__steps { transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
 .pc-opinion .pc-finding { padding: 14px 16px; }
+.pc-opinion__steps strong { font-size: 1.1875rem; letter-spacing: -0.01em; }
 .pc-opinion__steps ol { margin: 8px 0 0; padding-left: 22px; display: grid; gap: 6px; list-style: decimal; }
 .pc-opinion__local summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--muted); text-decoration: underline; text-underline-offset: 4px; }
 .pc-ip { width: 100%; border-collapse: collapse; font-size: 1rem; background: var(--card); font-variant-numeric: tabular-nums; }
 .pc-ip caption { text-align: left; color: var(--muted); padding: 0 12px 10px; font-size: var(--step-small); }
 .pc-ip th, .pc-ip td { text-align: left; padding: 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .pc-ip tr:last-child td { border-bottom: 0; }
-.pc-ip th { font-weight: 700; color: var(--muted); font-size: var(--step-small); }
+.pc-ip th { font-weight: 700; color: var(--muted); font-size: var(--step-small); white-space: nowrap; }
 .pc-ip .is-bad { color: var(--high); font-weight: 700; }
 /* Addresses stay whole; a long owner name breaks instead of pushing the page wider than the screen. */
 .pc-ip td { overflow-wrap: anywhere; }
@@ -406,7 +412,7 @@
 .pc-docs__oses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .pc-docs__os { padding: 20px; display: grid; gap: 10px; align-content: start; }
 .pc-docs__os strong { font-size: 1.1875rem; }
-.pc-docs pre { margin: 0; background: var(--sunk); border-radius: var(--r-s); padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pc-docs pre { margin: 0; background: var(--sunk); border-radius: var(--r-s); padding: 12px 14px; white-space: pre-wrap; overflow-wrap: break-word; }
 .pc-docs pre code { font-size: 0.875rem; }
 .pc-docs [data-ui] pre { background: var(--paper); }
 .pc-docs__note, .pc-docs__lead { max-width: 44rem; }
@@ -430,17 +436,17 @@
 .pc-guides { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pc-guides a { display: grid; gap: 8px; align-content: start; height: 100%; padding: clamp(20px, 2.4vw, 28px); background: var(--card); border-radius: var(--r-l); text-decoration: none; transition: background-color var(--dur-fast) ease; }
 .pc-guides > li:first-child { grid-column: 1 / -1; }
-.pc-guides > li:first-child a { background: var(--tint); padding: clamp(24px, 3.2vw, 44px); }
+.pc-guides > li:first-child a { background: var(--card); padding: clamp(24px, 3.2vw, 44px); }
 .pc-guides > li:first-child .pc-guides__title { font-size: clamp(1.5rem, 1.1rem + 1.8vw, 2.5rem); max-width: 22em; }
 .pc-guides > li:first-child .pc-guides__desc { max-width: 42em; }
 .pc-guides__short { font-size: var(--step-small); color: var(--muted); font-weight: 700; }
 .pc-guides__title { font-weight: 700; font-size: clamp(1.1875rem, 1.05rem + 0.5vw, 1.4375rem); line-height: 1.18; letter-spacing: -0.02em; text-wrap: balance; }
 .pc-guides__desc { color: var(--muted); }
+.pc-guides__title::after { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-left: 0.45em; border-top: 0.14em solid currentColor; border-right: 0.14em solid currentColor; transform: translateY(-0.08em) rotate(45deg); }
 .pc-guides--more { max-width: 44rem; }
 .pc-guides--more a:first-child { grid-column: auto; }
 @media (hover: hover) and (pointer: fine) {
   .pc-guides a:hover { background: var(--sunk); }
-  .pc-guides > li:first-child a:hover { background: #d2e6da; }
 }
 .pc-guide .pc-guide__lead { font-size: var(--step-lead); line-height: 1.4; margin-top: 28px; }
 .pc-guide div.pc-guide__lead p { font-size: inherit; line-height: 1.4; }
@@ -448,7 +454,7 @@
 .pc-guide pre { margin-top: 14px; white-space: pre; overflow-x: auto; overflow-wrap: normal; max-width: 100%; background: var(--card); }
 .pc-guide .pc-docs__list { margin-top: 18px; }
 .pc-guide .pc-docs__list dt { overflow-wrap: anywhere; }
-.pc-guide__cta { margin-top: 36px; padding: clamp(20px, 2.4vw, 28px); display: grid; gap: 10px; justify-items: start; background: var(--tint); }
+.pc-guide__cta { margin-top: 36px; padding: clamp(20px, 2.4vw, 28px); display: grid; gap: 10px; justify-items: start; background: var(--card); }
 .pc-guide__cta strong { font-size: 1.1875rem; }
 .pc .pc-guide__cta p { margin: 0; line-height: 1.5; }
 .pc-guide__cta .pc-btn { margin-top: 8px; }
@@ -457,11 +463,11 @@
 .pc-sign { flex: 1; display: grid; justify-items: center; align-content: center; gap: 20px; padding-block: 32px 0; }
 .pc-sign > div { max-width: 100%; }
 .pc-sign__help a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
-.pc-lost { padding-top: clamp(32px, 8vw, 120px); display: grid; gap: 24px; justify-items: start; }
+.pc-lost { padding-top: clamp(32px, 8vw, 120px); display: grid; gap: 24px; justify-items: start; align-content: start; }
 .pc-lost > * { max-width: 46rem; }
 .pc-lost h1 { font-size: clamp(2rem, 1.3rem + 3.2vw, 4rem); letter-spacing: -0.035em; line-height: 1.02; }
 .pc-lost p { font-size: var(--step-lead); line-height: 1.4; }
-.pc-lost__go { display: flex; flex-wrap: wrap; gap: 12px; }
+.pc-lost__go { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 
 /* ---------- from page to page ---------- */
 /* The browser's own view transition: the link that was pressed turns into the title of the page it opens. */
@@ -513,7 +519,7 @@ html.pc-going .pc main h1 { view-transition-name: none; }
   .pc-pricing { display: none; }
   .pc-plans-mobile { display: grid; gap: 12px; }
   .pc-pmob { padding: 24px 20px; background: var(--card); border-radius: var(--r-xl); }
-  .pc-pmob.is-pick { background: var(--tint); }
+  .pc-pmob.is-pick { background: var(--sunk); }
   .pc .pc-pmob h3 { font-size: 1.625rem; }
   .pc-pmob dl { margin: 18px 0 22px; display: grid; gap: 14px; }
   .pc-pmob dt { color: var(--muted); font-size: var(--step-small); }
@@ -562,3 +568,26 @@ html.pc-going .pc main h1 { view-transition-name: none; }
   .pc-mark { font-size: 1.0625rem; gap: 8px; }
   .pc-top__account { gap: 4px; }
 }
+
+/* ---------- after a fresh critic looked at the finished pages ---------- */
+/* One plan: its name and price stand above the rows, on the left, so the sheet does not look like a table that lost its other plans. */
+.pc-pricing--single .pc-ptable thead tr > :first-child, .pc-pricing--single .pc-ptable tfoot tr > :first-child { display: none; }
+.pc-pricing--single .pc-ptable tfoot td { padding-top: 20px; }
+.pc-app__sep { white-space: pre; }
+.pc-app__more { display: inline-flex; align-items: center; min-height: 44px; margin: 4px 0 0 4px; font-weight: 700; }
+@media (min-width: 1081px) {
+  /* Reading pages: the column stands in the middle, so neither side is an empty half. */
+  .pc-legal { margin-inline: auto; }
+}
+@media (max-width: 860px) {
+  /* A pasted report needs little room on a phone: the result comes up into the first screen. */
+  .pc-app__in textarea:not(:placeholder-shown) { min-height: 0; height: 104px; }
+  /* The example output wraps instead of being cut at the edge. */
+  .pc-term { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px 16px; }
+}
+@media (max-width: 560px) {
+  .pc-app__sep { display: none; }
+  .pc-app__billing { display: flex; margin-top: 2px; }
+  .pc-top nav { margin-left: 6px; }
+}
+
