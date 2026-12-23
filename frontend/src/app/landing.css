@@ -122,7 +122,8 @@
 .pc-hero__actions { margin-top: clamp(20px, 2.4vw, 32px); display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
 .pc-hero__actions .pc-link { display: inline-flex; align-items: center; min-height: 44px; }
 .pc-hero__facts { margin: 20px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--step-small); }
-.pc-hero__facts li { display: inline; }
+/* Each fact stays in one piece; a line breaks between two facts, never inside one ("3" alone at the end of a line). */
+.pc-hero__facts li { display: inline-block; }
 .pc-hero__facts li:not(:last-child)::after { content: "  ·  "; white-space: pre; }
 .pc-hero__tool { grid-column: 2; grid-row: 1 / span 2; }
 
@@ -272,7 +273,8 @@
 .pc-panel__part { padding: 12px 20px; transition: opacity var(--dur-base) ease; }
 .pc .pc-panel__part h3 { font-size: var(--step-small); font-weight: 700; letter-spacing: 0; color: var(--muted); margin-bottom: 8px; }
 .pc-panel__part ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.pc-panel__part li { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 0.9375rem; }
+/* A line that does not fit (an address and its program on a small phone) puts the program on a second line; nothing is cut off. */
+.pc-panel__part li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; font-size: 0.9375rem; }
 .pc-panel__part li code { font-size: 0.875rem; overflow-wrap: anywhere; }
 .pc-panel[data-focus] .pc-panel__part { opacity: 0.3; }
 .pc-panel[data-focus] .pc-panel__part.is-focus { opacity: 1; }

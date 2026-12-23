@@ -59,3 +59,9 @@ test("on a phone the top bar keeps only what fits", () => {
   assert.match(css, /@media \(max-width: 430px\) \{[^}]*(?:\{[^}]*\}[^}]*)*\.pc-top__in:has\(\.pc-top__account a\) nav \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 389px\) \{[^}]*\.pc-top__in:has\(\.pc-signin\) nav \.is-mid \{ display: none; \}/);
 });
+
+test("the example report wraps a line that does not fit, so nothing is cut off on a small phone", () => {
+  // The grey example hides what sticks out of its rounded box; at 320 to 360 px the program names were cut.
+  assert.match(css, /\.pc-panel__part li \{[^}]*flex-wrap: wrap/);
+});
+
